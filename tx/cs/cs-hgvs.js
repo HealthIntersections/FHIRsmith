@@ -126,8 +126,28 @@ class HGVSServices extends CodeSystemProvider {
   async #validateHGVSCode(code) {
     return new Promise((resolve, reject) => {
       const url = `https://clinicaltables.nlm.nih.gov/fhir/R4/CodeSystem/hgvs/$validate-code?code=${encodeURIComponent(code)}`;
+      let settled = false;
+      const fail = (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      };
 
       const request = https.get(url, { timeout: 5000 }, (response) => {
+        const status = response.statusCode || 0;
+        const contentType = String(response.headers?.['content-type'] || '');
+        if (status < 200 || status >= 300) {
+          response.resume();
+          fail(new Error(`HGVS service returned HTTP ${status}${response.statusMessage ? ' ' + response.statusMessage : ''}`));
+          return;
+        }
+        if (contentType && !/\bjson\b/i.test(contentType)) {
+          response.resume();
+          fail(new Error(`HGVS service returned non-JSON content-type: ${contentType}`));
+          return;
+        }
+
         let data = '';
 
         response.on('data', (chunk) => {
@@ -135,6 +155,7 @@ class HGVSServices extends CodeSystemProvider {
         });
 
         response.on('end', () => {
+          if (settled) return;
           try {
             const json = JSON.parse(data);
             let valid = false;
@@ -160,20 +181,21 @@ class HGVSServices extends CodeSystemProvider {
               message = 'Invalid response resource type: ' + json.resourceType;
             }
 
+            settled = true;
             resolve({ valid, message });
           } catch (parseError) {
-            reject(new Error(`Error parsing HGVS response: ${parseError.message}`));
+            fail(new Error(`Error parsing HGVS response: ${parseError.message}`));
           }
         });
       });
 
       request.on('timeout', () => {
         request.destroy();
-        reject(new Error('HGVS validation request timed out'));
+        fail(new Error('HGVS validation request timed out'));
       });
 
       request.on('error', (error) => {
-        reject(new Error(`HGVS validation request failed: ${error.message}`));
+        fail(new Error(`HGVS validation request failed: ${error.message}`));
       });
     });
   }
