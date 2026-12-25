@@ -1169,15 +1169,30 @@ function termMatcher(v) {
  * ix_text_item: every designation's text): an FTS query that every designation matching one of
  * its terms matches - one of the terms (OR), all of its pieces (AND): the literal text a matching
  * term contains (a match: term's words, a wild: term's text between the '*'s), of 3 characters or
- * more. null when a term has no such piece, or the filter is a !=. A piece whose lower case isn't
- * one to one (ß, İ) is passed over: the index folds case its own way.
+ * more. null when a term has no such piece, or the filter is a !=. Characters whose lower case
+ * isn't one to one (ß, İ, µ) split a piece into its surrounding safe literal runs so long terms
+ * with one such character still narrow candidates through FTS instead of scanning every concept.
  */
 function termFtsQuery(f) {
   if (f.field !== 'term' || f.neg || !f.matchers || !f.matchers.length) return null;
-  const simple = (p) => [...p].every((c) => c.toUpperCase().toLowerCase() === c);
+  const safeChar = (c) => c.toUpperCase().toLowerCase() === c;
+  const safeRuns = (p) => {
+    const runs = [];
+    let cur = '';
+    for (const c of p) {
+      if (safeChar(c)) {
+        cur += c;
+      } else {
+        if ([...cur].length >= 3) runs.push(cur);
+        cur = '';
+      }
+    }
+    if ([...cur].length >= 3) runs.push(cur);
+    return runs;
+  };
   const terms = [];
   for (const m of f.matchers) {
-    const pieces = (m.pieces || []).filter((p) => p.length >= 3 && simple(p));
+    const pieces = (m.pieces || []).flatMap(safeRuns);
     if (!pieces.length) return null;
     terms.push('(' + pieces.map((p) => '"' + p.replace(/"/g, '""') + '"').join(' AND ') + ')');
   }

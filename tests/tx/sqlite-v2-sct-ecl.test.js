@@ -93,8 +93,10 @@ describe('description filters: the full-text pre-selection', () => {
     expect(termFtsQuery(term(wildTermMatcher('*ab*cde*')))).toBe('("cde")');
     expect(termFtsQuery(term(wildTermMatcher('*ab*')))).toBeNull();
     expect(termFtsQuery(term(wildTermMatcher('*heart*'), wildTermMatcher('*a*')))).toBeNull();
-    // nor a piece whose lower case isn't one to one
-    expect(termFtsQuery(term(wildTermMatcher('*straße*')))).toBeNull();
+    // characters whose lower case isn't one to one split a piece into its safe runs of 3+ chars
+    expect(termFtsQuery(term(wildTermMatcher('*straße*')))).toBe('("stra")');
+    expect(termFtsQuery(term(wildTermMatcher('*aßb*')))).toBeNull();
+    expect(termFtsQuery(term(wildTermMatcher('erythrocytes >= 500/µL')))).toBe('("erythrocytes >= 500/")');
     expect(termFtsQuery(term(wildTermMatcher('ménière*')))).toBe('("ménière")');
     // nor a != , nor another field
     expect(termFtsQuery({ ...term(wildTermMatcher('*heart*')), neg: true })).toBeNull();

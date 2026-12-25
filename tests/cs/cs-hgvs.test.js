@@ -346,4 +346,46 @@ describe('HGVS Provider', () => {
       }
     }, 10000);
   });
+
+  describe('Upstream HTTP Error Handling (Mocked)', () => {
+    const https = require('https');
+    const { EventEmitter } = require('events');
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    test('reports HTTP status instead of JSON parse error on non-2xx HTML response', async () => {
+      jest.spyOn(https, 'get').mockImplementation((url, opts, cb) => {
+        const req = new EventEmitter();
+        req.destroy = jest.fn();
+        const res = new EventEmitter();
+        res.statusCode = 502;
+        res.statusMessage = 'Bad Gateway';
+        res.headers = { 'content-type': 'text/html' };
+        res.resume = jest.fn();
+        process.nextTick(() => cb(res));
+        return req;
+      });
+
+      await expect(provider.locate('NM_000518.5:c.1521_1523del'))
+        .rejects.toThrow('Error validating HGVS code: HGVS service returned HTTP 502 Bad Gateway');
+    });
+
+    test('rejects non-JSON content-type cleanly before parsing', async () => {
+      jest.spyOn(https, 'get').mockImplementation((url, opts, cb) => {
+        const req = new EventEmitter();
+        req.destroy = jest.fn();
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = { 'content-type': 'text/html; charset=utf-8' };
+        res.resume = jest.fn();
+        process.nextTick(() => cb(res));
+        return req;
+      });
+
+      await expect(provider.locate('NM_000518.5:c.1521_1523del'))
+        .rejects.toThrow('Error validating HGVS code: HGVS service returned non-JSON content-type: text/html; charset=utf-8');
+    });
+  });
 });
