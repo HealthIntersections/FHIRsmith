@@ -24,6 +24,10 @@ const DEFAULT_MIN_SLICE_BYTES = 4 * 1024; // 4 KB: small inline resources aren't
 // without letting other work run, so a body of hundreds of resources ran as one piece -
 // tx.fhir.org, 2026-12: 1.3 s, for a $validate-code with WHO ICHI resources
 const SLICE_PAUSE_MS = 10;
+// a resource of this many bytes or more is parsed a piece at a time (when the body is parsed so at
+// all: asyncParseMB isn't 0): JSON.parse of one of nearly 10 MB, under asyncParseMB, held
+// tx.fhir.org's event loop for 1.3 s (a $validate-code with tx-resources, 2026-12)
+const ASYNC_SLICE_BYTES = 1024 * 1024;
 const DEFAULT_MAX_PREFIX_CANDIDATES = 8; // cap SHA-256 probes per slice to prevent prefix-collision DoS
 const PREFIX_BYTES = 64;
 
@@ -703,6 +707,7 @@ async function parseParametersBufferAsync(buf, {
   findDuplicates = fhirJson.findDuplicatesAsync,
   parseJson = parseJsonAsync,
   asyncParseBytes = Infinity,
+  asyncSliceBytes = asyncParseBytes === Infinity ? Infinity : Math.min(asyncParseBytes, ASYNC_SLICE_BYTES),
   pause = defaultPause
 }) {
   if (!cache || !Buffer.isBuffer(buf) || buf.byteLength < cache.minBodyBytes) {
@@ -811,7 +816,7 @@ async function parseParametersBufferAsync(buf, {
       } else {
         cache.misses++;
         let parsed;
-        if (sliceBuf.byteLength >= asyncParseBytes && findDuplicates === fhirJson.findDuplicatesAsync) {
+        if (sliceBuf.byteLength >= asyncSliceBytes && findDuplicates === fhirJson.findDuplicatesAsync) {
           const sliceStr = await decodeUtf8Async(sliceBuf);
           let asyncResult;
           try {

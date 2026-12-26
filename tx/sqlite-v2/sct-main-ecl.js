@@ -603,8 +603,12 @@ function servicesFor(factory, opContext = null) {
   sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
-  lazyField(sv, ['identifiersByConcept', 'conceptsByIdentifier', 'identifierModules'], () => loadIdentifiers(sv, v));
-  lazyField(sv, ['concreteValues'], () => loadConcreteValues(sv, v));
+  // the alternate identifiers, read for the concept or identifier asked about (AlternateIds); the
+  // modules that carry them (unused by main's ECL) the first time they're wanted
+  sv.identifiersByConcept = new AlternateIdsOfConcept(sv, v);
+  sv.conceptsByIdentifier = new ConceptsOfAlternateId(v);
+  lazyField(sv, ['identifierModules'], () => loadIdentifierModules(sv, v));
+  sv.concreteValues = new ConcreteValues(v);
   return sv;
 }
 
@@ -622,53 +626,117 @@ function lazyField(obj, names, load) {
   }
 }
 
-/** main's #loadIdentifiers, from the identifier rows (the module is the concept's) */
-function loadIdentifiers(sv, v) {
-  sv.identifiersByConcept = new Map();
-  sv.conceptsByIdentifier = new Map();
-  sv.identifierModules = new Map();
-  const S = v.store;
-  const rows = S.allAlternateIds();
-  for (let i = 0; i < rows.length; i++) {
-    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:identifiers');
-    const r = rows[i];
-    const conceptId = v.code(r.concept_id);
-    const scheme = v.code(r.scheme_id);
-    const modIdx = sv.concepts.getModuleId(v.idx(r.concept_id));
-    const module = modIdx ? String(sv.concepts.getConceptId(modIdx)) : '';
-    const entry = { scheme, module, code: r.identifier };
-    if (!sv.identifiersByConcept.has(conceptId)) sv.identifiersByConcept.set(conceptId, []);
-    sv.identifiersByConcept.get(conceptId).push(entry);
-    const key = scheme + '|' + r.identifier;
-    if (!sv.conceptsByIdentifier.has(key)) sv.conceptsByIdentifier.set(key, []);
-    sv.conceptsByIdentifier.get(key).push(conceptId);
-    if (!sv.identifierModules.has(module)) sv.identifierModules.set(module, new Set());
-    sv.identifierModules.get(module).add(scheme);
+/** a concept's module, as main has it (the code, '' for none) */
+function moduleOf(sv, v, conceptId) {
+  const modIdx = sv.concepts.getModuleId(v.idx(conceptId));
+  return modIdx ? String(sv.concepts.getConceptId(modIdx)) : '';
+}
+
+// main's identifier maps (#loadIdentifiers), read for what is asked about. The edition's were all
+// read into maps for each request: tx.fhir.org, 2026-12: << LOINC#2160-0 on the SNOMED CT LOINC
+// extension, 1.6 s a request, holding the event loop for 1-2 s
+
+/** identifiersByConcept: get(concept code) -> [{scheme, module, code}] */
+class AlternateIdsOfConcept {
+  constructor(sv, v) {
+    this.sv = sv;
+    this.v = v;
+  }
+
+  get(conceptCode) {
+    const S = this.v.store;
+    const id = S.idOf(String(conceptCode));
+    if (id == null) return undefined;
+    const rows = S.alternateIdRowsOf(id);
+    if (!rows.length) return undefined;
+    const module = moduleOf(this.sv, this.v, id);
+    return rows.map((r) => ({ scheme: this.v.code(r.scheme_id), module, code: r.identifier }));
+  }
+
+  has(conceptCode) {
+    return this.get(conceptCode) !== undefined;
   }
 }
 
-/** main's #loadConcreteValues, from the concept literals of attribute properties */
-function loadConcreteValues(sv, v) {
-  sv.concreteValues = new Map();
-  const S = v.store;
-  if (!v.literalAttrProps.size) return;
-  const pids = [...v.literalAttrProps.keys()];
-  const rows = S.literalRows(pids);
-  for (let i = 0; i < rows.length; i++) {
-    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:concreteValues');
-    const r = rows[i];
-    const type = v.conceptId(v.literalAttrProps.get(r.property_id));
-    if (!type) continue;
-    let value;
-    if (typeof r.value === 'number') value = { kind: 'number', value: r.value, decimal: !Number.isInteger(r.value) };
-    else if (/^#-?\d+(\.\d+)?$/.test(String(r.value))) value = { kind: 'number', value: Number(String(r.value).substring(1)), decimal: String(r.value).includes('.') };
-    else if (/^(true|false)$/i.test(String(r.value))) value = { kind: 'boolean', value: String(r.value).toLowerCase() === 'true' };
-    else value = { kind: 'string', value: String(r.value).replace(/^"(.*)"$/, '$1') };
-    const src = v.idx(r.concept_id);
-    const list = sv.concreteValues.get(src) || [];
-    list.push({ relType: v.idx(type), group: r.group_id || 0, concrete: value });
-    sv.concreteValues.set(src, list);
+/** conceptsByIdentifier: get(scheme + '|' + identifier) -> [concept code] */
+class ConceptsOfAlternateId {
+  constructor(v) {
+    this.v = v;
   }
+
+  get(key) {
+    const k = String(key);
+    const bar = k.indexOf('|');
+    if (bar < 0) return undefined;
+    const S = this.v.store;
+    const schemeId = S.idOf(k.substring(0, bar));
+    if (schemeId == null) return undefined;
+    const codes = S.codesByAlternateId(schemeId, k.substring(bar + 1));
+    return codes.length ? codes.map(String) : undefined;
+  }
+
+  has(key) {
+    return this.get(key) !== undefined;
+  }
+}
+
+/** main's identifierModules (module -> Set of schemes), from the identifier rows */
+function loadIdentifierModules(sv, v) {
+  sv.identifierModules = new Map();
+  const rows = v.store.allAlternateIds();
+  for (let i = 0; i < rows.length; i++) {
+    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:identifiers');
+    const r = rows[i];
+    const module = moduleOf(sv, v, r.concept_id);
+    if (!sv.identifierModules.has(module)) sv.identifierModules.set(module, new Set());
+    sv.identifierModules.get(module).add(v.code(r.scheme_id));
+  }
+}
+
+/**
+ * main's concreteValues (concept index -> [{relType, group, concrete}]), from the concept literals of
+ * attribute properties, read for the concepts asked about: get(idx) for one, ofIds(ids) for a chunk
+ * of the refinement's candidates (v2EvalRefinedIds). The whole edition's were read into a map for
+ * each request: tx.fhir.org, 2026-12: an ECL with a concrete value on the UK edition (dm+d
+ * strengths), 1-3.6 s a request, holding the event loop for up to 2 s
+ */
+class ConcreteValues {
+  constructor(v) {
+    this.v = v;
+    this.pids = [...v.literalAttrProps.keys()];
+  }
+
+  /** store concept id -> [{relType, group, concrete}], for some store concept ids (one statement) */
+  ofIds(ids) {
+    const out = new Map();
+    if (!this.pids.length || !ids.length) return out;
+    for (const r of this.v.store.literalRowsOf(this.pids, ids)) {
+      const cv = concreteValue(this.v, r);
+      if (!cv) continue;
+      let list = out.get(r.concept_id);
+      if (!list) out.set(r.concept_id, list = []);
+      list.push(cv);
+    }
+    return out;
+  }
+
+  /** for a concept index, as main's map */
+  get(idx) {
+    const id = this.v.idOf(idx);
+    return id == null ? undefined : this.ofIds([id]).get(id);
+  }
+}
+
+/** one concept literal of an attribute property as main has a concrete value; null if the attribute isn't known */
+function concreteValue(v, r) {
+  const type = v.conceptId(v.literalAttrProps.get(r.property_id));
+  if (!type) return null;
+  let value;
+  if (typeof r.value === 'number') value = { kind: 'number', value: r.value, decimal: !Number.isInteger(r.value) };
+  else if (/^#-?\d+(\.\d+)?$/.test(String(r.value))) value = { kind: 'number', value: Number(String(r.value).substring(1)), decimal: String(r.value).includes('.') };
+  else if (/^(true|false)$/i.test(String(r.value))) value = { kind: 'boolean', value: String(r.value).toLowerCase() === 'true' };
+  else value = { kind: 'string', value: String(r.value).replace(/^"(.*)"$/, '$1') };
+  return { relType: v.idx(type), group: r.group_id || 0, concrete: value };
 }
 
 /**
@@ -1029,7 +1097,7 @@ async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refi
   // Fast path B: batched SQL over explicit candidate concept_ids
   const candIds = (candBm || S.all()).toArray();
   const out = new RoaringBitmap32();
-  const concreteMap = needs.concrete ? sv.concreteValues : null;
+  const concrete = needs.concrete ? sv.concreteValues : null;
   const wantOutPids = scope.outPids;
   const wantInPids = scope.inPids;
   const skipOut = wantOutPids !== null && wantOutPids.size === 0;
@@ -1039,6 +1107,7 @@ async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refi
     await pauseIfNeeded(opContext, 'ecl:refined');
     const chunk = candIds.slice(i, i + REFINE_CHUNK);
     const byId = new Map();
+    const concreteMap = concrete ? concrete.ofIds(chunk) : null;
     if (!skipOut) {
       const rows = S.activeLinksFromRaw(chunk, wantOutPids, scope.onlyGroupedOut);
       for (let j = 0; j < rows.length; j++) {
@@ -1069,7 +1138,7 @@ async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refi
       const id = chunk[j];
       let rels = byId.get(id);
       if (concreteMap) {
-        const cvs = concreteMap.get(v.idx(id));
+        const cvs = concreteMap.get(id);
         if (cvs && cvs.length) {
           rels = rels ? rels.slice() : [];
           for (let k = 0; k < cvs.length; k++) {

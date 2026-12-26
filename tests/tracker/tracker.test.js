@@ -7,7 +7,8 @@ const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const TrackerModule = require('../../tracker/tracker');
-const { validateSubmission } = TrackerModule;
+const { validateSubmission, compact } = TrackerModule;
+const auth = require('../../library/security/auth');
 const { TrackerPoster, magicNumber, isLocalHost } = require('../../library/server/tracker-post');
 
 const HOUR = 60 * 60 * 1000;
@@ -60,6 +61,14 @@ describe('tracker: submissions', () => {
     expect(validateSubmission(submission({ requestsPerDay: 1.5 }))).toHaveLength(1);
     expect(validateSubmission(submission({ forecast: 'yes' }))).toHaveLength(1);
   });
+
+  test('requests, cluster and vulnerabilities: optional (older servers), and checked', () => {
+    expect(validateSubmission(submission({ requests: 50, cluster: true, vulnerabilities: false }))).toEqual([]);
+    expect(validateSubmission(submission({ requests: -1 }))).toHaveLength(1);
+    expect(validateSubmission(submission({ requests: '50' }))).toHaveLength(1);
+    expect(validateSubmission(submission({ cluster: 'yes' }))).toHaveLength(1);
+    expect(validateSubmission(submission({ vulnerabilities: 3 }))).toHaveLength(1);
+  });
 });
 
 describe('tracker: module', () => {
@@ -89,7 +98,81 @@ describe('tracker: module', () => {
     const page = await request(app).get('/tracker');
     expect(page.status).toBe(200);
     expect(page.text).toContain('<a href="https://tx.example.org/" rel="nofollow noopener noreferrer">tx.example.org</a>');
-    expect(page.text).toContain('1,234');
+    expect(page.text).toContain('<span title="1,234">1.2k</span>');
+  });
+
+  test('counts are shown as 2k, 4M', () => {
+    expect([0, 950, 999, 1000, 1234, 2000, 15499, 150000, 999499, 999500, 4000000, 4560000, 1200000000].map(compact))
+      .toEqual(['0', '950', '999', '1k', '1.2k', '2k', '15.5k', '150k', '999k', '1M', '4M', '4.6M', '1.2B']);
+  });
+
+  test('the requests a server reports are added up', async () => {
+    // a server that doesn't say (before 1.2.5): no total
+    await request(app).post('/tracker').send(submission());
+    let json = await request(app).get('/tracker/servers.json');
+    expect(json.body.servers[0].totalRequests).toBeNull();
+    await request(app).post('/tracker').send(submission({ requests: 1500 }));
+    await request(app).post('/tracker').send(submission({ requests: 2500000, cluster: true }));
+    json = await request(app).get('/tracker/servers.json');
+    expect(json.body.servers[0]).toMatchObject({ totalRequests: 2501500, cluster: true });
+    const page = await request(app).get('/tracker');
+    expect(page.text).toContain('<span title="2,501,500">2.5M</span>');
+    expect(page.text).toContain('<td>yes</td>');
+    // a post that doesn't say keeps what is known
+    await request(app).post('/tracker').send(submission());
+    expect(module.current()[0].totalRequests).toBe(2501500);
+  });
+
+  test('known vulnerabilities are shown only to this server\'s administrators', async () => {
+    await request(app).post('/tracker').send(submission({ vulnerabilities: true }));
+    let page = await request(app).get('/tracker');
+    expect(page.text).not.toContain('vulnerabilities</strong>');
+    let json = await request(app).get('/tracker/servers.json');
+    expect(json.body.servers[0]).not.toHaveProperty('vulnerabilities');
+    const spy = jest.spyOn(module, 'isAdministrator').mockReturnValue(true);
+    page = await request(app).get('/tracker');
+    expect(page.text).toContain('vulnerabilities</strong>');
+    json = await request(app).get('/tracker/servers.json');
+    expect(json.body.servers[0].vulnerabilities).toBe(true);
+    spy.mockRestore();
+  });
+
+  test('nobody but an administrator deletes a server', async () => {
+    await request(app).post('/tracker').send(submission());
+    const res = await request(app).post('/tracker/delete').type('form').send({ id: submission().id });
+    // (not logged in: sent to the login page)
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('/auth/login');
+    expect(module.current()).toHaveLength(1);
+    // and the page has no delete button
+    expect((await request(app).get('/tracker')).text).not.toContain('/tracker/delete');
+  });
+
+  test('an administrator deletes a defunct server', async () => {
+    const spy = jest.spyOn(auth, 'requireAdmin').mockReturnValue((req, res, next) => { req.user = { login: 'admin' }; next(); });
+    const mine = new TrackerModule({ countRequest() {} });
+    await mine.initialize({}, {});
+    const adminApp = express();
+    adminApp.use('/tracker', mine.router);
+    spy.mockRestore();
+    await request(adminApp).post('/tracker').send(submission());
+    await request(adminApp).post('/tracker').send(submission({ id: '1b3f6a52-6f7e-4e4c-9d8a-2a1b3c4d5e6f', hostName: 'gone.example.org' }));
+    const page = mine.renderList(mine.current(), Date.now(), { admin: true, csrf: 'tok<en' });
+    expect(page).toContain('action="/tracker/delete"');
+    expect(page).toContain('name="id" value="1b3f6a52-6f7e-4e4c-9d8a-2a1b3c4d5e6f"');
+    expect(page).toContain('name="_csrf" value="tok&lt;en"');
+    // an id that isn't one, or isn't there: nothing happens
+    expect((await request(adminApp).post('/tracker/delete').type('form').send({ id: 'nonsense' })).status).toBe(303);
+    expect(mine.current()).toHaveLength(2);
+    const res = await request(adminApp).post('/tracker/delete').type('form').send({ id: '1b3f6a52-6f7e-4e4c-9d8a-2a1b3c4d5e6f' });
+    expect(res.status).toBe(303);
+    expect(res.headers.location).toBe('/tracker');
+    expect(mine.current().map(s => s.hostName)).toEqual(['tx.example.org']);
+    // a post from another site is refused
+    const cross = await request(adminApp).post('/tracker/delete').set('Origin', 'https://evil.example').type('form').send({ id: submission().id });
+    expect(cross.status).toBe(403);
+    expect(mine.current()).toHaveLength(1);
+    await mine.shutdown();
   });
 
   test('a second post from the same server replaces the first', async () => {
@@ -239,6 +322,29 @@ describe('tracker: posting', () => {
     q.start();
     expect(q.timers).toHaveLength(2);
     q.stop();
+  });
+
+  test('the requests since the last post, the cluster flag and what npm audit found are sent', async () => {
+    const count = { value: 10 };
+    let vulnerabilities = null;
+    const p = new TrackerPoster({}, { log, version: '1.2.5', hostName: 'tx.example.org', modules: () => ['tx'], requestCount: () => count.value,
+      cluster: true, vulnerabilities: () => vulnerabilities, idFile: path.join(os.tmpdir(), `tracker-id-${process.pid}`), httpPost: async () => {} });
+    p.since = 0;
+    count.value = 60;
+    let s = p.submission(HOUR);
+    expect(s).toMatchObject({ requests: 60, cluster: true });
+    // npm audit hasn't run (or is off): nothing is said
+    expect(s).not.toHaveProperty('vulnerabilities');
+    expect(validateSubmission(s)).toEqual([]);
+    await p.post(HOUR);
+    count.value = 100;
+    vulnerabilities = true;
+    s = p.submission(25 * HOUR);
+    expect(s).toMatchObject({ requests: 40, vulnerabilities: true });
+    expect(validateSubmission(s)).toEqual([]);
+    vulnerabilities = false;
+    expect(p.submission(25 * HOUR).vulnerabilities).toBe(false);
+    expect(poster({}, { value: 0 }).submission().cluster).toBe(false);
   });
 
   test('server.administratorEmail is sent when it is set, and not otherwise', () => {

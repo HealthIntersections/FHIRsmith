@@ -725,6 +725,15 @@ describe('text filter in one language (store.searchText)', () => {
   });
   afterAll(() => { ts.close(); td.close(); });
   const ids = (bm, s = ts) => bm.toArray().map((id) => s.conceptRows([id]).get(id).code).sort();
+  // the statements a store prepares and runs (to tell a kept search from one searched again)
+  const countStatements = (s) => {
+    if (!s._countingStmts) {
+      s._countingStmts = { n: 0 };
+      const stmt = s.stmt.bind(s);
+      s.stmt = (sql) => { s._countingStmts.n++; return stmt(sql); };
+    }
+    return s._countingStmts;
+  };
 
   test('the display and the names but RELATEDNAMES2: English searches displays, German the German names but not RELATEDNAMES2', () => {
     expect(ids(td.searchText('volumen', null, 'en'), td)).toEqual([]);
@@ -733,6 +742,25 @@ describe('text filter in one language (store.searchText)', () => {
     // #398: every English name (not RELATEDNAMES2), so the short name too
     expect(ids(td.searchText('hgb', null, 'en'), td)).toEqual(['H']);
     expect(ids(td.searchText('blut', null, 'de'), td)).toEqual([]);
+  });
+
+  // tx.fhir.org, 2026-12: 8 searches were kept, and a LOINC type-ahead client's bursts went over
+  // 60-70 filters, so nearly every one was searched again
+  test('searches are kept: 1,024 of them, in 8 MB at most', () => {
+    td._textSearches = null;
+    td._textSearchBytes = 0;
+    const words = Array.from({ length: 40 }, (_, i) => 'word' + i);
+    for (const w of words) td.searchText(w, null, 'en');
+    expect(ids(td.searchText('glucose', null, 'en'), td)).toEqual(['G']);
+    expect(td._textSearches.size).toBe(41);
+    // again: from what was kept, the same answers, no statement
+    const before = { ...countStatements(td) };
+    for (const w of words) td.searchText(w, null, 'en');
+    const again = td.searchText('glucose', null, 'en');
+    expect(countStatements(td).n - before.n).toBe(0);
+    expect(ids(again, td)).toEqual(['G']);
+    expect(td._textSearchBytes).toBeGreaterThan(0);
+    expect(td._textSearchBytes).toBeLessThanOrEqual(8 * 1024 * 1024);
   });
 
   test('designations only: those in the language', () => {
