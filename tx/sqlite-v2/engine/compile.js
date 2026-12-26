@@ -102,6 +102,26 @@ function stringRanges(S, rid, filters) {
   return out;
 }
 
+/**
+ * The `column op #number` member filters SQL can choose rows by (store.refsetMemberRows
+ * fieldNumbers): on a numeric column; SQL returns the rows whose value is a number that passes,
+ * and every row whose value is anything else but null (text: the filter decides). tx.fhir.org,
+ * 2026-12: ^ 447562003 {{ M mapGroup = #2 }} read and decoded the whole ICD-10 map, 1-4.4 s
+ */
+function numericFields(S, rid, filters) {
+  const out = [];
+  if (typeof S.refsetFieldIndex !== 'function') return out;
+  for (const fl of filters) {
+    if (fl.valueType !== 'numeric' || !['=', '!=', '<', '<=', '>', '>='].includes(fl.operator)) continue;
+    const v = Number(fl.value);
+    if (!Number.isFinite(v)) continue;
+    const col = S.refsetFieldIndex(rid, fl.field);
+    if (!col || col.type !== 'i') continue;
+    out.push({ index: col.index, op: fl.operator, value: v });
+  }
+  return out;
+}
+
 class Compiler {
   /**
    * @param {object} term { store, grammar (the grammar's filter rules, or none), layers: [{store, ...}] }
@@ -1076,6 +1096,12 @@ class Compiler {
       const t = types[i];
       if (fl.valueType === 'expression' && t !== 'c') throw new FilterError(`Reference set field ${fl.field} is not a concept field`);
       if (fl.valueType === 'numeric' && t !== 'i') throw new FilterError(`Reference set field ${fl.field} is not a numeric field`);
+      // a concept column other than the target (its node ids in the fields): SQL can choose rows
+      // by the expression's concepts, when they are few (evaluate.js _member, fieldNodes)
+      if (fl.valueType === 'expression' && (fl.operator === '=' || fl.operator === '!=') && typeof S.refsetFieldIndex === 'function') {
+        const col = S.refsetFieldIndex(rid, fl.field);
+        if (col && col.type === 'c') out.fieldIndex = col.index;
+      }
       // a node column compared as text (a string or boolean filter): its codes are looked up
       if (fl.valueType !== 'expression' && fl.valueType !== 'numeric') out.needCode = true;
       return out;
@@ -1085,6 +1111,11 @@ class Compiler {
     // those targets, when they are few (evaluate.js)
     const onTarget = target ? prepared.findIndex((f) => f.field === target && f.op === '=' && f.valueType === 'expression') : -1;
     if (onTarget >= 0) node.targetFilter = onTarget;
+    // `target != <expression>`: SQL leaves out the rows with those targets, when they are few
+    const offTarget = target ? prepared.findIndex((f) => f.field === target && f.op === '!=' && f.valueType === 'expression') : -1;
+    if (offTarget >= 0) node.targetNotFilter = offTarget;
+    const fieldNumbers = numericFields(S, rid, filters);
+    if (fieldNumbers.length) node.fieldNumbers = fieldNumbers;
     const fieldEquals = stringEquals(S, rid, filters);
     if (fieldEquals.length) node.fieldEquals = fieldEquals;
     const fieldRanges = stringRanges(S, rid, filters);

@@ -603,7 +603,11 @@ function servicesFor(factory, opContext = null) {
   sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
-  lazyField(sv, ['identifiersByConcept', 'conceptsByIdentifier', 'identifierModules'], () => loadIdentifiers(sv, v));
+  // the alternate identifiers, read for the concept or identifier asked about (AlternateIds); the
+  // modules that carry them (unused by main's ECL) the first time they're wanted
+  sv.identifiersByConcept = new AlternateIdsOfConcept(sv, v);
+  sv.conceptsByIdentifier = new ConceptsOfAlternateId(v);
+  lazyField(sv, ['identifierModules'], () => loadIdentifierModules(sv, v));
   sv.concreteValues = new ConcreteValues(v);
   return sv;
 }
@@ -622,28 +626,70 @@ function lazyField(obj, names, load) {
   }
 }
 
-/** main's #loadIdentifiers, from the identifier rows (the module is the concept's) */
-function loadIdentifiers(sv, v) {
-  sv.identifiersByConcept = new Map();
-  sv.conceptsByIdentifier = new Map();
+/** a concept's module, as main has it (the code, '' for none) */
+function moduleOf(sv, v, conceptId) {
+  const modIdx = sv.concepts.getModuleId(v.idx(conceptId));
+  return modIdx ? String(sv.concepts.getConceptId(modIdx)) : '';
+}
+
+// main's identifier maps (#loadIdentifiers), read for what is asked about. The edition's were all
+// read into maps for each request: tx.fhir.org, 2026-12: << LOINC#2160-0 on the SNOMED CT LOINC
+// extension, 1.6 s a request, holding the event loop for 1-2 s
+
+/** identifiersByConcept: get(concept code) -> [{scheme, module, code}] */
+class AlternateIdsOfConcept {
+  constructor(sv, v) {
+    this.sv = sv;
+    this.v = v;
+  }
+
+  get(conceptCode) {
+    const S = this.v.store;
+    const id = S.idOf(String(conceptCode));
+    if (id == null) return undefined;
+    const rows = S.alternateIdRowsOf(id);
+    if (!rows.length) return undefined;
+    const module = moduleOf(this.sv, this.v, id);
+    return rows.map((r) => ({ scheme: this.v.code(r.scheme_id), module, code: r.identifier }));
+  }
+
+  has(conceptCode) {
+    return this.get(conceptCode) !== undefined;
+  }
+}
+
+/** conceptsByIdentifier: get(scheme + '|' + identifier) -> [concept code] */
+class ConceptsOfAlternateId {
+  constructor(v) {
+    this.v = v;
+  }
+
+  get(key) {
+    const k = String(key);
+    const bar = k.indexOf('|');
+    if (bar < 0) return undefined;
+    const S = this.v.store;
+    const schemeId = S.idOf(k.substring(0, bar));
+    if (schemeId == null) return undefined;
+    const codes = S.codesByAlternateId(schemeId, k.substring(bar + 1));
+    return codes.length ? codes.map(String) : undefined;
+  }
+
+  has(key) {
+    return this.get(key) !== undefined;
+  }
+}
+
+/** main's identifierModules (module -> Set of schemes), from the identifier rows */
+function loadIdentifierModules(sv, v) {
   sv.identifierModules = new Map();
-  const S = v.store;
-  const rows = S.allAlternateIds();
+  const rows = v.store.allAlternateIds();
   for (let i = 0; i < rows.length; i++) {
     if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:identifiers');
     const r = rows[i];
-    const conceptId = v.code(r.concept_id);
-    const scheme = v.code(r.scheme_id);
-    const modIdx = sv.concepts.getModuleId(v.idx(r.concept_id));
-    const module = modIdx ? String(sv.concepts.getConceptId(modIdx)) : '';
-    const entry = { scheme, module, code: r.identifier };
-    if (!sv.identifiersByConcept.has(conceptId)) sv.identifiersByConcept.set(conceptId, []);
-    sv.identifiersByConcept.get(conceptId).push(entry);
-    const key = scheme + '|' + r.identifier;
-    if (!sv.conceptsByIdentifier.has(key)) sv.conceptsByIdentifier.set(key, []);
-    sv.conceptsByIdentifier.get(key).push(conceptId);
+    const module = moduleOf(sv, v, r.concept_id);
     if (!sv.identifierModules.has(module)) sv.identifierModules.set(module, new Set());
-    sv.identifierModules.get(module).add(scheme);
+    sv.identifierModules.get(module).add(v.code(r.scheme_id));
   }
 }
 

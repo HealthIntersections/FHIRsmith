@@ -647,6 +647,15 @@ class Evaluator {
     const base = { raw: true };
     if (node.fieldEquals) base.fieldEquals = node.fieldEquals;
     if (node.fieldRanges) base.fieldRanges = node.fieldRanges;
+    if (node.fieldNumbers) base.fieldNumbers = node.fieldNumbers;
+    if (node.targetNotFilter != null && sets[node.targetNotFilter].size <= 10000) base.targetNotIn = sets[node.targetNotFilter].toArray();
+    // a concept column other than the target: the rows with (or without) the expression's concepts, when they are few
+    const fieldNodes = [];
+    for (let k = 0; k < node.filters.length; k++) {
+      const f = node.filters[k];
+      if (f.fieldIndex != null && sets[k] && sets[k].size <= 10000) fieldNodes.push({ index: f.fieldIndex, op: f.op, ids: sets[k].toArray() });
+    }
+    if (fieldNodes.length) base.fieldNodes = fieldNodes;
     if (node.targetFilter != null && sets[node.targetFilter].size <= 10000) base.targetIn = sets[node.targetFilter].toArray();
     const tests = node.filters.map((f, k) => memberTest(S, f, sets[k]));
     const needCode = [...new Set(node.filters.filter((f) => f.needCode).map((f) => f.i))];

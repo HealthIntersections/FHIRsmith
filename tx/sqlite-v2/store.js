@@ -1462,7 +1462,8 @@ class Store {
         rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.item i JOIN main.record r ON r.relation_id = ? AND r.subject_id = i.id
           WHERE i.concept_id = ? AND r.active = 1 ORDER BY i.id, r.seq`).raw().all(rel.id, subjectId));
       }
-    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.fieldRanges && opts.fieldRanges.length) || (opts.concepts && opts.targetIn)) {
+    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.fieldRanges && opts.fieldRanges.length) ||
+      (opts.fieldNumbers && opts.fieldNumbers.length) || (opts.fieldNodes && opts.fieldNodes.length) || (opts.concepts && (opts.targetIn || opts.targetNotIn))) {
       // the rows of some concepts (opts.subjects, sorted ids), and/or whose string columns have one
       // of some values (opts.fieldEquals: [{index, values}], index the column's place in the fields
       // JSON, refsetFieldIndex), with opts.targetIn too: chosen in SQL, so only those are decoded (a
@@ -1483,6 +1484,29 @@ class Store {
       // opts.fieldRanges: [{index, op, value}], value capital letters, digits and '.' (compile.js
       // stringRanges): the rows whose column is such text in range, or anything else (a number, a
       // node, other characters, which the filter orders differently), for the filter to decide
+      // opts.targetNotIn: node ids: the rows whose target is none of them, or that have none (for the filter)
+      if (opts.targetNotIn) {
+        where.push('(target_id IS NULL OR target_id NOT IN (SELECT value FROM json_each(?)))');
+        args.push(JSON.stringify(opts.targetNotIn));
+      }
+      // opts.fieldNumbers: [{index, op, value}] (compile.js numericFields): the rows whose numeric
+      // column is a number that passes, or anything else but null (for the filter to decide)
+      for (const fn of opts.fieldNumbers || []) {
+        if (!Number.isInteger(fn.index) || fn.index < 0) throw new Error('fieldNumbers: a column index is required');
+        if (!['=', '!=', '<', '<=', '>', '>='].includes(fn.op) || !Number.isFinite(fn.value)) throw new Error('fieldNumbers: an operator and a number are required');
+        const t = `json_type(fields, '$[${fn.index}]')`;
+        where.push(`((${t} IN ('integer', 'real') AND json_extract(fields, '$[${fn.index}]') ${fn.op} ?) OR ${t} NOT IN ('integer', 'real', 'null'))`);
+        args.push(fn.value);
+      }
+      // opts.fieldNodes: [{index, op ('=' or '!='), ids}] (a concept column's node ids, compile.js):
+      // the rows whose column is (or isn't) one of them, or anything but a node id or null (a code, for the filter)
+      for (const fn of opts.fieldNodes || []) {
+        if (!Number.isInteger(fn.index) || fn.index < 0) throw new Error('fieldNodes: a column index is required');
+        if (fn.op !== '=' && fn.op !== '!=') throw new Error('fieldNodes: = or != is required');
+        const t = `json_type(fields, '$[${fn.index}]')`;
+        where.push(`((${t} = 'integer' AND json_extract(fields, '$[${fn.index}]') ${fn.op === '=' ? 'IN' : 'NOT IN'} (SELECT value FROM json_each(?))) OR ${t} NOT IN ('integer', 'null'))`);
+        args.push(JSON.stringify(fn.ids));
+      }
       for (const fr of opts.fieldRanges || []) {
         if (!Number.isInteger(fr.index) || fr.index < 0) throw new Error('fieldRanges: a column index is required');
         if (!['<', '<=', '>', '>='].includes(fr.op)) throw new Error('fieldRanges: an operator is required');
@@ -1654,6 +1678,12 @@ class Store {
       this._hasAlternateIds = this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get();
     }
     return this._hasAlternateIds;
+  }
+
+  /** a concept's identifier rows, as allAlternateIds gives them */
+  alternateIdRowsOf(id) {
+    return this.stmt('SELECT subject_id, property_id, value FROM main.identifier WHERE subject_id = ?').raw().all(id)
+      .map(([s, p, v]) => ({ concept_id: s, scheme_id: this.propsById.get(p).conceptId, identifier: String(v) }));
   }
 
   allAlternateIds() {

@@ -310,6 +310,65 @@ describe('SNOMED CT ECL member filters read only the rows they need', () => {
     }
   });
 
+  // tx.fhir.org, 2026-12: ^ 447562003 {{ M mapGroup = #2 }}, {{ M mapCategoryId = 447639009 }},
+  // {{ M correlationId != 447561005 }} read and decoded the whole ICD-10 map, 1-4.4 s each
+  test('numbers, concepts (when few) and target != ...: the rows chosen in SQL, as the filters would', async () => {
+    const S = engine.store;
+    const texts = [
+      [`^ ${R} {{ M mapGroup = #2 }}`, ['262797004'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup > #1 }}`, ['262797004'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup != #2 }}`, ['262797004', '262798009'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup >= #2, mapPriority <= #1 }}`, ['262797004'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup < #1 }}`, [], 'fieldNumbers'],
+      [`^ ${R} {{ M mapCategoryId = 447637006 }}`, ['262797004', '262798009'], 'fieldNodes'],
+      [`^ ${R} {{ M mapCategoryId != 447637006 }}`, [], 'fieldNodes'],
+      [`^ ${R} {{ M correlationId != 447561005 }}`, [], 'targetNotIn'],
+      [`^ ${R} {{ M correlationId != 447637006 }}`, ['262797004', '262798009'], 'targetNotIn'],
+      [`262797004 AND ^ ${R} {{ M mapGroup = #2, mapCategoryId = 447637006 }}`, ['262797004'], 'fieldNumbers']
+    ];
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    try {
+      for (const [text, want, opt] of texts) {
+        reads.mockClear();
+        expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+        expect([text, reads.mock.calls.some((c) => c[2] && c[2][opt])]).toEqual([text, true]);
+      }
+    } finally {
+      reads.mockRestore();
+    }
+    // the same answers with every row read and tested
+    const original = S.refsetMemberRows.bind(S);
+    const all = jest.spyOn(S, 'refsetMemberRows').mockImplementation((rid, subject, opts = {}) => {
+      const rest = { ...opts };
+      delete rest.fieldNumbers;
+      delete rest.fieldNodes;
+      delete rest.targetNotIn;
+      return original(rid, subject, rest);
+    });
+    try {
+      for (const [text, want] of texts) expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+    } finally {
+      all.mockRestore();
+    }
+  });
+
+  test('numbers and concepts in SQL: a value of another kind (text) is left to the filter', () => {
+    const S = engine.store;
+    const rid = S.idOf(R);
+    const group = S.refsetFieldIndex(rid, 'mapGroup');
+    const category = S.refsetFieldIndex(rid, 'mapCategoryId');
+    const n = (opts) => S.refsetMemberRows(rid, null, { raw: true, ...opts }).length;
+    expect(n({ fieldNumbers: [{ index: group.index, op: '=', value: 2 }] })).toBe(1);
+    expect(n({ fieldNumbers: [{ index: group.index, op: '>=', value: 1 }] })).toBe(3);
+    const cat = S.idOf('447637006');
+    expect(n({ fieldNodes: [{ index: category.index, op: '=', ids: [cat] }] })).toBe(3);
+    expect(n({ fieldNodes: [{ index: category.index, op: '!=', ids: [cat] }] })).toBe(0);
+    // a column holding text: every row comes back, for the filter (the rule column)
+    const rule = S.refsetFieldIndex(rid, 'mapRule');
+    expect(n({ fieldNumbers: [{ index: rule.index, op: '=', value: 2 }] })).toBe(3);
+    expect(n({ fieldNodes: [{ index: rule.index, op: '=', ids: [cat] }] })).toBe(3);
+  });
+
   test('a range on a string column: the store returns every row SQL can\'t order, for the filter to decide', () => {
     const S = engine.store;
     const rid = S.idOf(R);
