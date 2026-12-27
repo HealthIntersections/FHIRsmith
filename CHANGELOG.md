@@ -5,11 +5,7 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.5] - 2026-mm-dd
-
-### Security
-
-- 
+## [1.2.5] - 2026-12-27
 
 ### Added
 
@@ -30,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - tx (SNOMED CT): ECL that main's evaluator answers gives the event loop a turn at each node of a compound (60 big sets ANDed held it for 4 s), and on sqlite-v2 files reads a reference set the expression names in ranges first (the ICD-10 maps: one piece of 0.2-0.5 s)
 - tx (sqlite-v2, SNOMED CT): an ECL member filter with a range on a string column, `^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }}`, chooses the rows in SQL when the value is capital letters, digits and `.` (which SQL orders as the filter does); the filter still tests what SQL returns, and every row SQL can't order. Each term read and decoded the whole ICD-10 map: 1.6 s each on tx.fhir.org, 10.6 s for an expression of 46, and blocks of 1 s; it's now about 4 times faster, in pieces of 25 ms
 - tx (sqlite-v2, SNOMED CT): an ECL description filter's full-text pre-selection runs a query for each of its terms, with a pause between: one query ORing 18 terms held tx.fhir.org's event loop for 1 s
+- tx (sqlite-v2, SNOMED CT): an ECL description filter's full-text pre-selection uses the text either side of a character whose lower case isn't one to one (`µ`, `ß`, `İ`), when it is 3 characters or more: a term with one such character wasn't pre-selected at all, and every candidate description was tested (`wild:"*approximately 10 µ; nucleoli*"` on every concept of the International edition: 280 ms to 17 ms). Thanks to Josh Mandel ([#557](https://github.com/HealthIntersections/FHIRsmith/pull/557))
 - tx (sqlite-v2, SNOMED CT): an alternate identifier in ECL that SNOMED's own ECL evaluates (`<< LOINC#2160-0`) has its concepts read for it: each request read every alternate identifier of the edition into maps, 1.6 s a request on the SNOMED CT LOINC extension, holding tx.fhir.org's event loop for 1-2 s. It's now about 1 ms
 - tx (sqlite-v2, SNOMED CT): ECL member filters on a number (`mapGroup = #2`), on a concept column (`mapCategoryId = 447639009`, when the expression has 10,000 concepts or fewer) and `target != <expression>` choose the rows in SQL; the filters still test what SQL returns, and every row SQL can't judge (a value of another kind). Each read and decoded the whole ICD-10 map: 1-4.4 s on tx.fhir.org; now 3 to 10 times faster, with pieces of 60 ms or less
 - tx (sqlite-v2, SNOMED CT): an ECL refinement with a concrete value (`#160`) that SNOMED's own ECL evaluates (a role group, `<!`) reads the concrete values of each chunk of candidates with their other rows: each request read the whole edition's into a map, 1-3.6 s a request on the UK edition, holding tx.fhir.org's event loop for up to 2 s. On the International edition, `< 763158003 : { 762949000 = 387517004, 1142135004 = #500 }` went from 1,080 ms to 54 ms
@@ -40,15 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - tx (sqlite-v2, SNOMED CT): a reference set whose rows are about descriptions and that isn't a language reference set (900000000000490003 |Description inactivation indicator|, 900000000000531004 |REFERS TO|) is treated as a language reference set is: it has no concept members, so ECL `^` of it and `concept in` it are refused (`UNSUPPORTED_ECL`, `SNOMED_REFSET_NOT_CONCEPTS`), and it adds nothing to `^` of an expression or `^ *`. The concepts that own the descriptions were given as its members (`^ 900000000000490003`: 56,554 concepts on the US edition), and `^ (<< 138875005)` had 229 concepts `^ *` didn't. In ECL that main's evaluator answers, `^` of a reference set of descriptions was empty rather than refused. `^ (R)` is `^ R`, and `^ *` is answered by the engine (2 s to 30 ms)
 - tx (sqlite-v2, SNOMED CT): an ECL description filter with a list of 1,000 short terms (`term = ("aa" "ab" ...)`) on most of the concepts was an SQLite error (`Expression tree is too large`); it is evaluated
-- 
-
-### Removed
-
--
 
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.2.5 passed all 6845 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v
 
 ## [1.2.4] - 2026-12-25
 
