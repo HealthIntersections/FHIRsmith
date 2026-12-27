@@ -9061,7 +9061,7 @@ describe('default-valueset-version', () => {
 });
 
 describe('supplement-url', () => {
-  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system - but it is found in published packages, so servers process the request as usual, and warn about the supplement whenever they look up the code system it has the url of. The supplement's version is not a version of the code system: a value set that asks for it can't be expanded or validated against, and the valid versions named are only those of the code system
+  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system. So that nothing takes the supplement for the code system, a request that uses the code system is refused, with an error that names the supplement, whatever version of the code system it asks for, and whether or not it asks for the supplement
 
   it("supplement-url-expand-v2" + 'R5', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v2"}, "5.0");
@@ -9093,6 +9093,14 @@ describe('supplement-url', () => {
 
   it("supplement-url-expand-v1-use-supplement" + 'R4', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v1-use-supplement"}, "4.0");
+  });
+
+  it("supplement-url-validate-v1" + 'R5', async () => {
+    await runTest({"suite":"supplement-url","test":"supplement-url-validate-v1"}, "5.0");
+  });
+
+  it("supplement-url-validate-v1" + 'R4', async () => {
+    await runTest({"suite":"supplement-url","test":"supplement-url-validate-v1"}, "4.0");
   });
 
 });
@@ -12627,6 +12635,14 @@ describe('sct-ecl', () => {
 
   it("snomed-expand-ecl-memberOf-descriptions" + 'R4', async () => {
     await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-descriptions"}, "4.0");
+  });
+
+  it("snomed-expand-ecl-memberOf-description-refset" + 'R5', async () => {
+    await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-description-refset"}, "5.0");
+  });
+
+  it("snomed-expand-ecl-memberOf-description-refset" + 'R4', async () => {
+    await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-description-refset"}, "4.0");
   });
 
   it("snomed-expand-ecl-memberOf-field-selection" + 'R5', async () => {
@@ -23176,7 +23192,7 @@ describe('default-valueset-version', () => {
 });
 
 describe('supplement-url', () => {
-  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system - but it is found in published packages, so servers process the request as usual, and warn about the supplement whenever they look up the code system it has the url of. The supplement's version is not a version of the code system: a value set that asks for it can't be expanded or validated against, and the valid versions named are only those of the code system
+  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system. So that nothing takes the supplement for the code system, a request that uses the code system is refused, with an error that names the supplement, whatever version of the code system it asks for, and whether or not it asks for the supplement
 
   it("supplement-url-expand-v2" + 'R5-cached', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v2"}, "5.0");
@@ -23192,6 +23208,10 @@ describe('supplement-url', () => {
 
   it("supplement-url-expand-v1-use-supplement" + 'R5-cached', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v1-use-supplement"}, "5.0");
+  });
+
+  it("supplement-url-validate-v1" + 'R5-cached', async () => {
+    await runTest({"suite":"supplement-url","test":"supplement-url-validate-v1"}, "5.0");
   });
 
 });
@@ -24974,6 +24994,10 @@ describe('sct-ecl', () => {
 
   it("snomed-expand-ecl-memberOf-descriptions" + 'R5-cached', async () => {
     await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-descriptions"}, "5.0");
+  });
+
+  it("snomed-expand-ecl-memberOf-description-refset" + 'R5-cached', async () => {
+    await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-description-refset"}, "5.0");
   });
 
   it("snomed-expand-ecl-memberOf-field-selection" + 'R5-cached', async () => {

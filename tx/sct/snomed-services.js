@@ -1286,6 +1286,11 @@ class SnomedServices {
       throw new Error('ECL evaluation error: null AST node');
     }
     if (opContext) opContext.deadCheck('ecl:evalNode');
+    // every node gives the event loop a turn, if this operation has been computing for a while: a
+    // compound of big sets (<< X AND << Y AND ..., A MINUS (B MINUS ...)) works each side out and
+    // combines them without a loop that pauses, so a chain of them ran as one piece - 60 of
+    // << 138875005 held the event loop for 4 s, and a longer chain for all of the ECL time limit
+    if (opContext && typeof opContext.checkAndYield === 'function') await opContext.checkAndYield('ecl:evalNode');
 
     switch (node.type) {
 
@@ -1298,6 +1303,8 @@ class SnomedServices {
         }
         const left = await this._evalECLNode(node.left, opContext);
         const right = await this._evalECLNode(node.right, opContext);
+        // (and before the two are combined: nested compounds combine one after another on the way out)
+        if (opContext && typeof opContext.checkAndYield === 'function') await opContext.checkAndYield('ecl:compound');
         switch (node.operator) {
           case ECLNodeType.CONJUNCTION:
             return this._eclIntersect(left, right, opContext);

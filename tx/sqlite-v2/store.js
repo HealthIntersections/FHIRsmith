@@ -1211,6 +1211,26 @@ class Store {
     return !!d && d.role === 'language';
   }
 
+  /**
+   * A reference set whose members are descriptions, not concepts: a language reference set, and any
+   * other whose rows are about items (900000000000490003 |Description inactivation indicator|,
+   * 900000000000531004 |REFERS TO|). It has no concept members: ^ and `concept in` are refused
+   * for it when it is named, and it adds nothing to ^ of an expression (tx-ecosystem
+   * snomed-expand-ecl-memberOf-descriptions, -memberOf-any). The file keeps a set for the ones
+   * that aren't language reference sets - the concepts that own the descriptions - which was
+   * given as their members: ^ 900000000000490003 was 56,554 concepts (the US edition)
+   */
+  isDescriptionRefset(rid) {
+    const d = this.relations.get(rid);
+    return !!d && (d.role === 'language' || d.subjectKind === 'item');
+  }
+
+  /** does the reference set have any rows? */
+  refsetHasRows(rid) {
+    const d = this.relations.get(rid);
+    return !!d && !!this.stmt('SELECT EXISTS(SELECT 1 FROM main.record WHERE relation_id = ?)').pluck().get(d.id);
+  }
+
   literalValues(ids, pid, stats) {
     const out = new Map();
     if (!ids.length) return out;

@@ -24,7 +24,7 @@ const { SnomedTextIndexes } = require('../sct/text-index');
 const { ECLNodeType, ECLTokenType } = require('../sct/ecl');
 const { KIND } = require('./store');
 const { RoaringBitmap32 } = require('roaring-js');
-const { Unsupported } = require('./engine/evaluate');
+const { Unsupported, Evaluator } = require('./engine/evaluate');
 // a description's language, as main's language byte (the one table, shared with main's importer)
 const { languageByte } = require('../sct/languages');
 
@@ -85,6 +85,7 @@ class V2View {
     this.order = store._mainEclOrder;
     this.h = new Handles();
     this.rows = new Map();      // concept_id -> row (+ facts)
+    this.records = new Map();   // concept index -> main's concept record (concepts().getConcept)
     this.linksCache = new Map(); // concept_id -> linksFrom([id], null, false)
     this.idByCode = new Map();
     this.rels = [];             // relationship records; index = (position + 1) * REL_SIZE
@@ -107,7 +108,8 @@ class V2View {
   refsetsOf(id) {
     if (!this.refsetSets) {
       const S = this.store;
-      const rids = S.refsetIds();
+      // (not the reference sets of descriptions: a concept is no member of those)
+      const rids = S.refsetIds().filter((rid) => !S.isDescriptionRefset(rid));
       this.refsetSets = [...S.loadSets(KIND.refset, 0, rids)];
     }
     return this.refsetSets.filter(([, bm]) => bm.has(id)).map(([rid]) => this.idx(rid));
@@ -267,10 +269,15 @@ function concepts(v) {
     getConceptByCount(ord) { return self.getConcept(ord * CONCEPT_SIZE); },
     conceptExists(index) { return index >= 0 && index % CONCEPT_SIZE === 0 && index / CONCEPT_SIZE < S.conceptCount; },
     getConcept(index) {
+      // one record a concept, for the request: each call made a new one, with five handles that are
+      // kept until the request ends, and main's ECL reads a concept again for every walk that
+      // passes it - >> (<< 64572001): 2.9 million calls for 95,000 concepts, 14.5 million handles, 2.3 GB
+      const kept = v.records.get(index);
+      if (kept) return kept;
       const id = v.idOf(index);
       const f = v.facts(id);
       const prim = v.defStatusProp && f.links.some((l) => l.p === v.defStatusProp.id && v.code(l.t) === PRIMITIVE);
-      return {
+      const record = {
         index, identity: BigInt(f.row.code),
         flags: (f.row.active ? 0 : 1) | (prim ? 0x10 : 0),
         parents: self.getParent(index),
@@ -280,6 +287,8 @@ function concepts(v) {
         effectiveTime: v.effectiveTime(f.lits),
         refsets: self.getRefsets(index)
       };
+      v.records.set(index, record);
+      return record;
     },
     getConceptId(index) { return BigInt(v.code(v.idOf(index))); },
     getIdentity(index) { return BigInt(v.code(v.idOf(index))); },
@@ -381,6 +390,8 @@ function refSetIndexAndMembers(v) {
     const ids = [...defs.keys()];
     // simple reference sets are kept only as stored sets (refset sets)
     for (const id of S.refsetIds()) if (!ids.includes(id)) ids.push(id);
+    // and the reference sets of descriptions (a language reference set has neither): see members()
+    for (const id of S.relations.keys()) if (S.isDescriptionRefset(id) && !ids.includes(id)) ids.push(id);
     const md = S.moduleDependencies;
     list = ids.sort((a, b) => a - b).map((rid) => {
       const def = defs.get(rid);
@@ -388,6 +399,7 @@ function refSetIndexAndMembers(v) {
       const types = def ? def.types : [];
       const code = v.code(rid);
       return {
+        rid,
         definition: v.idx(rid), filename: v.h.value(''), name: v.h.value(nameFor(code, names)),
         fieldTypes: v.h.value(types.map((t) => IDENTIFIER_SCHEME_TYPES[t] || 5)),
         fieldNames: names.length ? v.h.value(names.map((n) => v.h.value(n))) : 0,
@@ -422,11 +434,25 @@ function refSetIndexAndMembers(v) {
   const members = (rid, names, types) => {
     // v4 files keep each row's effectiveTime, module and RF2 order
     const rel = S.relations.get(rid);
+    // a reference set of descriptions: one member that is no concept (kind 1, no referenced
+    // concept), so that main's ECL sees what it is - it refuses ^ of one that is named ("its
+    // members are descriptions, not concepts"), and takes nothing from one in ^ of an expression.
+    // With no members at all it read as a reference set with none: ^ 900000000000509007 was empty
+    if (S.isDescriptionRefset(rid)) {
+      return S.refsetHasRows(rid) ? [{ id: null, module: null, date: null, kind: 1, ref: NO, values: 0 }] : [];
+    }
     let rows = S.refsetMemberRows(rid, null, { raw: true, conceptsOnly: true });
     if (!rows.length && !(rel && rel.subjectKind === 'item')) {
       const bm = S.loadSets(KIND.refset, 0, [rid]).get(rid);
       rows = bm ? bm.toArray().map((c) => ({ concept_id: c, f: [] })) : [];
     }
+    const out = [];
+    convert(rows, types, out);
+    out.sort((a, b) => a.ref - b.ref); // stable: rows for one concept stay in RF2 order
+    return out;
+  };
+  /** member rows (refsetMemberRows raw) as main's member records, added to out */
+  const convert = (rows, types, out) => {
     // Batch-resolve any node ids in non-concept, non-integer columns once
     const nodeIds = new Set();
     for (const r of rows) {
@@ -436,7 +462,6 @@ function refSetIndexAndMembers(v) {
       }
     }
     const nodeCodes = nodeIds.size ? S.codesOfNodes([...nodeIds]) : null;
-    const out = [];
     for (let idxRow = 0; idxRow < rows.length; idxRow++) {
       if (v.opContext && (idxRow & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:refsetMembers');
       const r = rows[idxRow];
@@ -458,8 +483,37 @@ function refSetIndexAndMembers(v) {
       const mod = r.module_id != null ? v.idx(r.module_id) : null;
       out.push({ id: null, module: mod, date: r.effective_time != null ? daysOf(String(r.effective_time)) : null, kind: 0, ref: v.idx(r.concept_id), values: vals.length ? v.h.value(vals) : 0 });
     }
-    out.sort((a, b) => a.ref - b.ref); // stable: rows for one concept stay in RF2 order
-    return out;
+  };
+  /**
+   * Read a reference set's members before main's ECL asks for them, a range of concepts at a time
+   * with a pause between (the rows in the order one statement gives them: by concept, then RF2
+   * order). Main's code asks for a reference set's members where nothing can pause (getMembers), so
+   * all its rows were read and made into records in one piece: 0.2 s for the ICD-10 map of the
+   * International edition, 0.4-0.5 s for the US edition's ICD-10-CM map, for any expression that
+   * names the map and is evaluated by main's ECL. A reference set with no rows of its own (kept as a
+   * stored set) is left to be read when asked for
+   */
+  const preload = async (rid, opContext) => {
+    const rec = load().find((r) => r.rid === rid);
+    if (!rec || !v.h.thunks.has(rec.membersByRef)) return;
+    const rel = S.relations.get(rid);
+    if (!rel || rel.subjectKind === 'item') return;
+    const def = S.refsetDefs().get(rid);
+    const types = def ? def.types : [];
+    const { settings } = require('./settings');
+    const range = Math.max(1, settings.memberRangeChunk);
+    const out = [];
+    for (let lo = 0; lo <= S.hi; lo += range) {
+      await pauseIfNeeded(opContext, 'sqlite-v2:main-ecl:refsetMembers');
+      convert(S.refsetMemberRows(rid, null, { raw: true, conceptsOnly: true, concepts: [lo, lo + range - 1] }), types, out);
+    }
+    if (!out.length) return;
+    await pauseIfNeeded(opContext, 'sqlite-v2:main-ecl:refsetMembers');
+    let sorted = true;
+    for (let i = 1; i < out.length && sorted; i++) sorted = out[i - 1].ref <= out[i].ref;
+    if (!sorted) out.sort((a, b) => a.ref - b.ref);
+    v.h.thunks.delete(rec.membersByRef);
+    v.h.values.set(rec.membersByRef, out);
   };
   const index = {
     count: () => load().length,
@@ -494,7 +548,7 @@ function refSetIndexAndMembers(v) {
       return { kinds, values };
     }
   };
-  return { index, mem };
+  return { index, mem, preload };
 }
 
 /** YYYYMMDD -> main's stored date (days since 1899-12-30) */
@@ -534,6 +588,7 @@ function servicesFor(factory, opContext = null) {
   const rs = refSetIndexAndMembers(v);
   sv.refSetIndex = rs.index;
   sv.refSetMembers = rs.mem;
+  sv._v2PreloadMembers = rs.preload;
   sv.versionUri = factory.version();
   const vd = /\/version\/(\d{8})$/.exec(sv.versionUri);
   sv.versionDate = vd ? vd[1] : null;
@@ -587,6 +642,13 @@ function servicesFor(factory, opContext = null) {
           break;
       }
     }
+    // a hierarchy operator on a set of concepts: from the stored sets, as the engine does
+    // (Evaluator._hier: the members' descendants or children sets, read in chunks; their ancestors a
+    // level at a time), not a walk from each member through main's concept records
+    const dir = SET_OPERATORS[operator];
+    if (dir && ctx && !ctx.eclWildcard && (store.hierarchy || dir[0] === 'desc' || dir[0] === 'anc')) {
+      return v2HierarchyOfSet(v, sv._eclToIndexArray(ctx), dir[0], dir[1], oc, 'ecl:operatorOnSet');
+    }
     return origApplyOperatorToSet.call(sv, ctx, operator, oc);
   };
 
@@ -598,6 +660,8 @@ function servicesFor(factory, opContext = null) {
       const excluded = top ? store.hierarchyHasParent() : store.hierarchyHasChild();
       return v2WildcardResult(v, RoaringBitmap32.andNot(store.all(), excluded), oc, 'ecl:topBottom');
     }
+    // !!> / !!< of a set: from the members' stored descendants sets
+    if (Array.isArray(set)) return v2HierarchyOfSet(v, set, top ? 'top' : 'bottom', false, oc, 'ecl:topBottom');
     return origTopOrBottom.call(sv, set, top, oc);
   };
   sv._v2 = v;
@@ -1241,6 +1305,33 @@ function bitmapToSortedIndices(v, bm, opContext = null, place = 'ecl:bitmapToSor
   return out;
 }
 
+// main's hierarchy operators as the engine's (Evaluator._hier): [direction, with the set itself]
+const SET_OPERATORS = {
+  [ECLTokenType.DESCENDANT_OF]: ['desc', false], [ECLTokenType.DESCENDANT_OR_SELF_OF]: ['desc', true],
+  [ECLTokenType.CHILD_OF]: ['children', false], [ECLTokenType.CHILD_OR_SELF_OF]: ['children', true],
+  [ECLTokenType.ANCESTOR_OF]: ['anc', false], [ECLTokenType.ANCESTOR_OR_SELF_OF]: ['anc', true],
+  [ECLTokenType.PARENT_OF]: ['parents', false], [ECLTokenType.PARENT_OR_SELF_OF]: ['parents', true]
+};
+
+/**
+ * A hierarchy operator (or top / bottom) applied to a set of concept indexes, by the engine over
+ * the file's stored sets, with the request's pauses and ECL time: the result in index order
+ */
+async function v2HierarchyOfSet(v, indexes, dir, self, opContext, place) {
+  const ids = new Uint32Array(indexes.length);
+  for (let i = 0; i < indexes.length; i++) ids[i] = v.idOf(indexes[i]);
+  const of = new RoaringBitmap32(ids);
+  const node = { t: 'hier', dir, self, of: { t: 'ids', ids: of.toArray() } };
+  let pause = null;
+  if (opContext && typeof opContext.checkAndYield === 'function') {
+    pause = () => opContext.checkAndYield(place);
+    if (typeof opContext.waitFor === 'function') pause.waitFor = (promise) => opContext.waitFor(promise, place);
+  }
+  const budget = opContext ? require('./ecl-budget').EclBudget.of(opContext) : null;
+  const bm = await new Evaluator(v.store, { budget }).matAsync(node, pause);
+  return v2WildcardResult(v, bm, opContext, place);
+}
+
 function v2WildcardResult(v, bm, opContext = null, place = 'ecl:wildcardResult') {
   const result = new SnomedFilterContext();
   result.descendants = bitmapToSortedIndices(v, bm, opContext, place);
@@ -1248,9 +1339,31 @@ function v2WildcardResult(v, bm, opContext = null, place = 'ecl:wildcardResult')
   return result;
 }
 
+/** the codes of the reference sets an expression names with ^ (a concept reference, in brackets or not) */
+function namedRefsets(ast) {
+  const out = new Set();
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (n.type === ECLNodeType.MEMBER_OF) {
+      let r = n.refSet;
+      while (r && r.type === ECLNodeType.SUB_EXPRESSION_CONSTRAINT && !r.operator && !(r.filters && r.filters.length)) r = r.focus;
+      if (r && r.type === ECLNodeType.CONCEPT_REFERENCE && r.conceptId) out.add(String(r.conceptId));
+    }
+    for (const x of Object.values(n)) if (x && typeof x === 'object') walk(x);
+  };
+  walk(ast);
+  return out;
+}
+
 async function evaluateEclNodeOrdered(store, ast, opContext) {
   const sv = servicesFor({ store }, opContext || null);
   assertSupportedByFile(ast);
+  // the reference sets the expression names (^ R): their members are read first, in pieces
+  for (const code of namedRefsets(ast)) {
+    const rid = sv._v2.conceptId(code);
+    if (rid != null) await sv._v2PreloadMembers(rid, opContext || null);
+  }
   const ctx = await sv._evalECLNode(ast, opContext || null);
   if (opContext) opContext.deadCheck('sqlite-v2:main-ecl');
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };

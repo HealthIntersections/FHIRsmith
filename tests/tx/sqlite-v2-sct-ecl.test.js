@@ -571,17 +571,22 @@ describe('SNOMED CT ECL the engine hands to main\'s ECL (sct-main-ecl.js)', () =
       '(< 404684003 : { [1..2] 363698007 = << 123037004 OR 116676008 = * }) OR (^ 1000901000003102 {{ M mapTarget = "S36.115" }})',
       '(^ 1000901000003102 {{ M mapGroup = #2, mapTarget = "Y92.9" }}) : { [0..1] 363698007 = * }'
     ];
+    // (only the part of an expression the engine can't evaluate is handed to main's ECL, so the
+    // member filters outside that part are the engine's: each expression is also evaluated by
+    // main's ECL as a whole, here, which is where its member filters run - and the answers agree)
+    const { evaluateEcl } = require('../../tx/sqlite-v2/sct-main-ecl');
+    const main = async (text) => engine.store.codesOf((await evaluateEcl(engine.store, text, op)).toArray()).map(String).sort();
     for (const text of positiveCases) {
       const want = await v2(text);
       expect([text, want.length > 0]).toEqual([text, true]);
-      expect(engine.store._mainEcl && engine.store._mainEcl.has(text)).toBe(true);
+      expect([text, await main(text)]).toEqual([text, [...want].sort()]);
     }
     expect(await v2('(^ 1000901000003102 {{ M mapGroup = #2, mapTarget = "Y92.9" }}) : { [0..1] 363698007 = * }')).toEqual(['262797004']);
 
     // Empty-result case matching Seed 7 shape
     const emptyCase = '(^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) : { [1..2] 363698007 != * OR 116676008 != (^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) }, { 363698007 = 1000901000003102 }';
     expect(await v2(emptyCase)).toEqual([]);
-    expect(engine.store._mainEcl && engine.store._mainEcl.has(emptyCase)).toBe(true);
+    expect(await main(emptyCase)).toEqual([]);
   });
 
   test('a request stopped while main\'s ECL evaluates (out of time, the client gone): 422 too-costly, and not kept for the next request', async () => {

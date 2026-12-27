@@ -213,7 +213,7 @@ function registerCaches(tx) {
     count: () => sqliteV2Sets.size,
     held: () => Math.round(sqliteV2Sets.bytes / 1024 / 1024 * 10) / 10,
     heldUnit: 'MB',
-    detail: () => `${mb(sqliteV2Sets.bytes)} (as stored); used ${sqliteV2Sets.stats.hits} times, read ${sqliteV2Sets.stats.misses}`,
+    detail: () => `${mb(sqliteV2Sets.bytes)} (as stored, and their entries); used ${sqliteV2Sets.stats.hits} times, read ${sqliteV2Sets.stats.misses}`,
     limit: `${sqliteV2Settings.setCacheMB} MB (tx/sqlite-v2/settings.js)`,
     clear: () => {
       sqliteV2Sets.clear();
