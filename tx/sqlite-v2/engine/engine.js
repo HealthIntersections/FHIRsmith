@@ -326,6 +326,13 @@ class Engine {
       const ordered = [...new Set(this.store.linkSourcesInOrder(node.pid, node.value).filter((id) => b.has(id)))];
       return [...ordered, ...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(ordered)))];
     }
+    if (node.t === 'ids' && node.order && typeof node.order !== 'string') {
+      // a part of the expression that main's ECL evaluated (snomed.js eclFallback): in its order
+      const out = [];
+      for (const id of node.order) if (b.has(id)) out.push(id);
+      if (out.length < b.size) out.push(...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(out))));
+      return out;
+    }
     return this._ordered(b);
   }
 
@@ -391,6 +398,28 @@ class Engine {
     const ev = new Evaluator(this.store, { trace });
     ev.prefetch([node]);
     return ev.filter(node, new RoaringBitmap32([id])).has(id);
+  }
+
+  /**
+   * contains(), pausing (see runAsync), and within the request's time: a membership check
+   * ($validate-code against a value set with a filter) ran straight through, however long it took,
+   * with nothing else running and no limit on it - an ECL the probe has to work out as a whole
+   * (>> (<< 404684003): 4.7 s) held the event loop for all of it. What an ECL expression compiled
+   * to counts as ECL time here too (the request's budget: ecl-budget.js)
+   * @returns {Promise<boolean>}
+   */
+  async containsAsync(node, id, trace, pause = null) {
+    if (!pause) return this.contains(node, id, trace);
+    const budget = pause.eclBudget || null;
+    const ev = new Evaluator(this.store, { trace, budget });
+    const ecl = budget && node.eclText ? node.eclText : null;
+    if (ecl) budget.begin(ecl);
+    try {
+      ev.prefetch([node]);
+      return (await ev.filterAsync(node, new RoaringBitmap32([id]), pause)).has(id);
+    } finally {
+      if (ecl) budget.end();
+    }
   }
 
   /** materialise one node (filter API) */

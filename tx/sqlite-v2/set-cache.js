@@ -14,9 +14,29 @@
 
 const { settings } = require('./settings');
 
+// What an entry costs beside its set: the map's entry, the list node and the key (a string, two
+// bytes a character). The sets' own sizes were all that was counted, and a key with no set in the
+// file is kept as the empty set at 16 bytes: a million of those (^ (<< 138875005) asks for the
+// members of every concept; an attribute != a set asks for the sources of every other concept) were
+// counted as 15 MB and held 150 MB of the JS heap - up to ten times setCacheMB.
+const ENTRY_OVERHEAD = 120;
+
+/** the size an entry is counted as: its set (as stored), and what keeping it costs */
+function entryCost(key, bytes) {
+  return bytes + ENTRY_OVERHEAD + 2 * String(key).length;
+}
+
 class SetCache {
   constructor() {
-    this.entries = new Map(); // key -> { bm, bytes }; Map order = LRU order
+    // key -> node { key, bm, bytes, prev, next }; the nodes are a list, least recently used first
+    // (oldest), most recently used last (newest). A list, not the Map's own order: dropping the
+    // oldest by iterating the Map from its start walks over every entry deleted before it that the
+    // Map hasn't yet cleared out, so a full cache of small sets took longer for each set added -
+    // 20,000 puts into a cache of a million went from 90 ms to 630 ms and climbing, and a request
+    // that read 340,000 sets after one that had filled the cache timed out (10 s for 0.25 s of work)
+    this.entries = new Map();
+    this.oldest = null;
+    this.newest = null;
     this.bytes = 0;
     this.stats = { hits: 0, misses: 0, uncached: 0, evictions: 0 };
   }
@@ -25,29 +45,55 @@ class SetCache {
 
   get size() { return this.entries.size; }
 
+  _unlink(n) {
+    if (n.prev) n.prev.next = n.next;
+    else this.oldest = n.next;
+    if (n.next) n.next.prev = n.prev;
+    else this.newest = n.prev;
+    n.prev = n.next = null;
+  }
+
+  _append(n) {
+    n.prev = this.newest;
+    n.next = null;
+    if (this.newest) this.newest.next = n;
+    else this.oldest = n;
+    this.newest = n;
+  }
+
+  _remove(n) {
+    this._unlink(n);
+    this.entries.delete(n.key);
+    this.bytes -= n.bytes;
+  }
+
   /** the set kept for key, or undefined */
   get(key) {
-    const e = this.entries.get(key);
-    if (!e) {
+    const n = this.entries.get(key);
+    if (!n) {
       this.stats.misses++;
       return undefined;
     }
     this.stats.hits++;
-    this.entries.delete(key);
-    this.entries.set(key, e); // most recently used
-    return e.bm;
+    if (n !== this.newest) {
+      this._unlink(n);
+      this._append(n); // most recently used
+    }
+    return n.bm;
   }
 
   /**
    * Keep a set (frozen); one bigger than the whole bound isn't kept
    * @param {string} key
    * @param {RoaringBitmap32} bm
-   * @param {number} bytes - its size, about (its serialized size)
+   * @param {number} bytes - its size, about (its serialized size); the entry is counted as
+   *   entryCost(key, bytes)
    * @returns {RoaringBitmap32} the set, frozen if it was kept
    */
   put(key, bm, bytes) {
     const max = this.maxBytes;
-    if (!(max > 0) || bytes > max) {
+    const cost = entryCost(key, bytes);
+    if (!(max > 0) || cost > max) {
       this.stats.uncached++;
       return bm;
     }
@@ -55,16 +101,13 @@ class SetCache {
       bm.freeze();
     }
     const old = this.entries.get(key);
-    if (old) {
-      this.entries.delete(key);
-      this.bytes -= old.bytes;
-    }
-    this.entries.set(key, { bm, bytes });
-    this.bytes += bytes;
-    for (const [k, e] of this.entries) {
-      if (this.bytes <= max) break;
-      this.entries.delete(k);
-      this.bytes -= e.bytes;
+    if (old) this._remove(old);
+    const n = { key, bm, bytes: cost, prev: null, next: null };
+    this.entries.set(key, n);
+    this._append(n);
+    this.bytes += cost;
+    while (this.bytes > max && this.oldest && this.oldest !== n) {
+      this._remove(this.oldest);
       this.stats.evictions++;
     }
     return bm;
@@ -73,11 +116,10 @@ class SetCache {
   /** drop the sets of one file (it was closed: its uid is never used again) */
   dropStore(uid) {
     const prefix = uid + ':';
-    for (const [k, e] of this.entries) {
-      if (k.startsWith(prefix)) {
-        this.entries.delete(k);
-        this.bytes -= e.bytes;
-      }
+    for (let n = this.oldest; n;) {
+      const next = n.next;
+      if (n.key.startsWith(prefix)) this._remove(n);
+      n = next;
     }
   }
 
@@ -85,6 +127,7 @@ class SetCache {
   clear() {
     const n = this.entries.size;
     this.entries.clear();
+    this.oldest = this.newest = null;
     this.bytes = 0;
     return n;
   }
@@ -92,4 +135,4 @@ class SetCache {
 
 const setCache = new SetCache();
 
-module.exports = { SetCache, setCache };
+module.exports = { SetCache, setCache, entryCost, ENTRY_OVERHEAD };

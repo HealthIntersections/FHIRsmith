@@ -490,7 +490,7 @@ class Compiler {
     const plain = [];
     for (const id of ids) {
       if (!(S.relations && S.relations.has(id))) plain.push(id);
-      else if (S.isLanguageRefset(id)) {
+      else if (S.isDescriptionRefset(id)) {
         const code = S.codesOf([id])[0] || String(id);
         throw new FilterError(`The members of reference set ${code} aren't concepts, so concept ${op} can't be evaluated for it`,
           { invalid: true, nonConceptRefSet: code, filterText: `concept ${op}` });
@@ -682,14 +682,19 @@ class Compiler {
   // ---- ECL -----------------------------------------------------------------------------------
 
   ecl(text) {
-    let ast;
+    let ast, tokens;
     try {
-      ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
+      tokens = new ECLLexer(text).tokenize();
+      ast = new ECLParser(tokens).parse();
     } catch (e) {
       throw new FilterError(e.message, { eclSyntax: true });
     }
     const budget = this.eclBudget;
     if (budget) budget.begin(text);
+    const outerSrc = this._eclSrc;
+    const outerDepth = this._eclDepth;
+    this._eclSrc = { text: String(text), tokens };
+    this._eclDepth = 0;
     try {
       const pre = new Set();
       collectIds(ast, pre);
@@ -703,16 +708,74 @@ class Compiler {
       return node;
     } catch (e) {
       // a feature the engine does not evaluate: the grammar may hand the expression on (SNOMED CT:
-      // main's ECL over this file); otherwise the error stands
-      if (e.unsupported && this.grammar.eclFallback) return this.grammar.eclFallback(this, text, e);
+      // main's ECL over this file); otherwise the error stands. (Not when it is main's ECL that
+      // refused a part of it, mainEclFailed: it would refuse the whole)
+      if (e.unsupported && !e.mainEclFailed && this.grammar.eclFallback) return this.grammar.eclFallback(this, text, e);
       throw e;
     } finally {
+      this._eclSrc = outerSrc;
+      this._eclDepth = outerDepth;
       if (budget) budget.end();
     }
   }
 
+  /**
+   * An expression constraint as a node. One the engine does not evaluate (Unsupported) inside a
+   * larger expression is handed on by itself, where the grammar hands ECL on (eclFallback: main's
+   * ECL), and the rest stays with the engine: the smallest expression that holds the feature, as
+   * the text it was read from (eclSourceOf). The whole expression went, for one feature anywhere in
+   * it: `(<< 404684003 {{ term = "heart" }}) AND (< 404684003 : { [1..1] 363698007 = << 39057004 })`
+   * took 4.3 s in main's ECL, which reads each concept's descriptions, where the engine's
+   * description filter takes milliseconds. The expression as a whole (the outermost node) is left
+   * to ecl(), which hands on the text as it was given
+   */
   eclNode(n) {
     this.eclCheck('compiling ECL');
+    const depth = this._eclDepth || 0;
+    this._eclDepth = depth + 1;
+    try {
+      return this._eclNode(n);
+    } catch (e) {
+      const sub = depth > 0 && e && e.unsupported && !e.mainEclFailed && this.grammar.eclFallback ? this.eclSourceOf(n) : null;
+      if (sub == null) throw e;
+      try {
+        return this.grammar.eclFallback(this, sub, e);
+      } catch (x) {
+        // main's ECL refused it too: that is the answer for every expression it is part of
+        if (x && x.unsupported) x.mainEclFailed = true;
+        throw x;
+      }
+    } finally {
+      this._eclDepth = depth;
+    }
+  }
+
+  /** the text an expression node was read from (the parser's span of tokens: ecl.js), or null */
+  eclSourceOf(n) {
+    const src = this._eclSrc;
+    const span = n && n.span;
+    if (!src || !Array.isArray(span) || !(span[1] > span[0])) return null;
+    const last = src.tokens[Math.min(span[1], src.tokens.length) - 1];
+    if (!last || typeof last.end !== 'number') return null;
+    const start = span[0] > 0 ? src.tokens[span[0] - 1].end : 0;
+    const text = src.text.slice(start, last.end).trim();
+    return text || null;
+  }
+
+  /** the text of a refined expression's refinement (what follows its colon), or null */
+  eclRefinementSource(n) {
+    const src = this._eclSrc;
+    const span = n && n.span;
+    const base = n && n.base && n.base.span;
+    if (!src || !Array.isArray(span) || !Array.isArray(base)) return null;
+    const colon = src.tokens[base[1]];
+    const last = src.tokens[Math.min(span[1], src.tokens.length) - 1];
+    if (!colon || colon.type !== 'COLON' || !last || !(span[1] - 1 > base[1])) return null;
+    const text = src.text.slice(colon.end, last.end).trim();
+    return text || null;
+  }
+
+  _eclNode(n) {
     switch (n.type) {
       case 'SubExpressionConstraint': return this.eclSub(n);
       case 'CompoundExpressionConstraint': {
@@ -728,8 +791,29 @@ class Compiler {
         if (n.operator === 'Disjunction') return { t: 'or', items: [l, r], eclOrder: 'disj' };
         return { t: 'minus', a: l, b: r, eclOrder: 'minus' };
       }
-      case 'RefinedExpressionConstraint':
-        return { t: 'and', items: [this.eclNode(n.base), this.eclRefinement(n.refinement)], eclOrder: 'base' };
+      case 'RefinedExpressionConstraint': {
+        const base = this.eclNode(n.base);
+        let refinement;
+        try {
+          refinement = this.eclRefinement(n.refinement);
+        } catch (e) {
+          // a refinement the engine does not evaluate, of a base that is more than a concept with
+          // an operator (a filter, an expression in brackets, ^): X : R is X AND (* : R), so only
+          // `* : R` is handed on, and the base stays with the engine.
+          // `<< 404684003 {{ term = "..." }} : { [1..1] ... }` went whole: 3.7 s, nearly all of it
+          // main's ECL reading the descriptions of every finding. (A plain base goes with its
+          // refinement, as before: main's ECL tests the base's concepts only)
+          const text = e && e.unsupported && !e.mainEclFailed && this.grammar.eclFallback && !plainFocus(n.base) ? this.eclRefinementSource(n) : null;
+          if (text == null) throw e;
+          try {
+            refinement = this.grammar.eclFallback(this, '* : ' + text, e);
+          } catch (x) {
+            if (x && x.unsupported) x.mainEclFailed = true;
+            throw x;
+          }
+        }
+        return { t: 'and', items: [base, refinement], eclOrder: 'base' };
+      }
       case 'DottedExpressionConstraint': {
         let cur = this.eclNode(n.base);
         for (const a of n.attributes) cur = { t: 'propOf', pids: this.eclAttrIds(a), sources: cur };
@@ -802,19 +886,26 @@ class Compiler {
       base = { t: 'all' };
     } else if (f.type === 'MemberOf') {
       if (f.fields) throw new Unsupported('ecl-feature', 'member fields');
+      // the reference set: one in brackets with nothing else, ^ (R), is R named (as main's ECL has it)
+      let rs = f.refSet;
+      while (rs.type === 'SubExpressionConstraint' && !rs.operator && !(rs.filters && rs.filters.length)) rs = rs.focus;
       if (f.memberFilters && f.memberFilters.length) {
-        if (f.refSet.type !== 'ConceptReference') throw new Unsupported('ecl-feature', 'member filter on a refset expression');
-        return this.eclMemberFilter(this.eclConcept(f.refSet.conceptId), f.refSet.conceptId, f.memberFilters);
+        if (rs.type !== 'ConceptReference') throw new Unsupported('ecl-feature', 'member filter on a refset expression');
+        if (this.store.isDescriptionRefset(this.eclConcept(rs.conceptId))) throw descriptionMembers(rs.conceptId, '^');
+        return this.eclMemberFilter(this.eclConcept(rs.conceptId), rs.conceptId, f.memberFilters);
       }
-      if (f.refSet.type === 'ConceptReference') {
-        const rid = this.eclConcept(f.refSet.conceptId);
-        // a language reference set: its members are descriptions (as main reports it)
-        if (this.store.isLanguageRefset(rid)) throw descriptionMembers(f.refSet.conceptId, '^');
+      if (rs.type === 'ConceptReference') {
+        const rid = this.eclConcept(rs.conceptId);
+        // a reference set of descriptions (a language reference set, or any other whose rows are
+        // about descriptions): it has no concept members (as main reports it)
+        if (this.store.isDescriptionRefset(rid)) throw descriptionMembers(rs.conceptId, '^');
         base = { t: 'set', kind: KIND.refset, pid: 0, value: rid };
-      } else if (f.refSet.type === 'Wildcard') {
-        throw new Unsupported('ecl-feature', '^ *');
+      } else if (rs.type === 'Wildcard') {
+        // ^ *: the members of every reference set of concepts (it went to main's ECL, which made a
+        // record of every member of every reference set: 0.7 s in one piece, 1.6 GB on the US edition)
+        base = { t: 'refsetOf', of: { t: 'all' } };
       } else {
-        base = { t: 'refsetOf', of: this.eclNode(f.refSet) };
+        base = { t: 'refsetOf', of: this.eclNode(rs) };
       }
     } else if (f.type === 'AltIdentifier') {
       throw new Unsupported('ecl-feature', 'alternate identifier');
@@ -1147,14 +1238,17 @@ class Compiler {
       if (!op) return this.eclAttrIds(name.focus);
       if (op === 'DESCENDANT_OR_SELF_OF' || op === 'DESCENDANT_OF') {
         const d = S.getSet(KIND.descendants, 0, id, this.stats);
-        const ids = d.toArray();
-        if (op === 'DESCENDANT_OR_SELF_OF') ids.push(id);
-        const rows = S.conceptRows(ids, this.stats);
+        // the refinable properties whose concept is one of them: the properties are asked (a few
+        // hundred), not the descendants - `<< 138875005 = *` read the rows of every concept in the
+        // edition here, while compiling, where nothing pauses (0.3 s for each compile of the
+        // expression, and a request compiles it more than once)
         // is-a too, when it is one of them (it is a descendant of 246061005 |Attribute|)
         const out = new Set();
-        for (const r of rows.values()) {
-          const p = S.props.get(r.code);
-          if (p && p.refinable) out.add(p.id);
+        const refinable = [...S.props.values()].filter((p) => p.refinable);
+        const cids = this.ids(refinable.map((p) => p.code));
+        for (const p of refinable) {
+          const cid = cids.get(p.code);
+          if (cid != null && (d.has(cid) || (op === 'DESCENDANT_OR_SELF_OF' && cid === id))) out.add(p.id);
         }
         if (op === 'DESCENDANT_OR_SELF_OF' && S.hierarchy && S.hierarchy.code === name.focus.conceptId) out.add(S.hierarchy.id);
         return [...out];
@@ -1207,6 +1301,11 @@ const DIALECT_ALIASES = {
   'nl-nl': '31000146106', 'es-es': '448879004', 'sv-se': '46011000052107'
 };
 
+/** a description's words, as a match: term is tested against them */
+function termWords(t) {
+  return t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
 /** ECL term matching: "match" = every word is a prefix of a word of the term; "wild" = whole-term pattern */
 function termMatcher(v) {
   if (typeof v === 'string') v = { kind: 'match', value: v };
@@ -1215,10 +1314,12 @@ function termMatcher(v) {
     return wildTermMatcher(String(v.value));
   }
   const words = v.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const m = (t) => {
-    const tw = t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    return words.every((w) => tw.some((x) => x.startsWith(w)));
-  };
+  // testWords: the test of a term already split into its words (termWords): a filter with many
+  // terms splits each description once, not once for each of them (evaluate.js descMatches)
+  const testWords = (tw) => words.every((w) => tw.some((x) => x.startsWith(w)));
+  const m = (t) => testWords(termWords(t));
+  m.testWords = testWords;
+  m.termWords = termWords;
   m.words = words;
   m.pieces = words;
   return m;
@@ -1252,6 +1353,12 @@ function termFtsQueries(f) {
     terms.push('(' + pieces.map((p) => '"' + p.replace(/"/g, '""') + '"').join(' AND ') + ')');
   }
   return terms;
+}
+
+/** a refinement's base that is a concept or `*`, with or without an operator, and nothing else */
+function plainFocus(n) {
+  return !!n && n.type === 'SubExpressionConstraint' && !(n.filters && n.filters.length) && !!n.focus
+    && (n.focus.type === 'ConceptReference' || n.focus.type === 'Wildcard');
 }
 
 function collectIds(n, out) {

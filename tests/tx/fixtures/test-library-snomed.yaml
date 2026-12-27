@@ -5,4 +5,4 @@ base:
   url: https://storage.googleapis.com/tx-fhir-org
 
 sources:
-  - snomed:sct_test_20250909.db
+  - snomed:sct_test_20250909-a.db

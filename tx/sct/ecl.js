@@ -487,6 +487,9 @@ class ECLLexer {
 
     do {
       token = this.getNextToken();
+      // where the token ends in the text (not enumerable: a token is {type, value}); with the spans
+      // the parser gives its expression nodes, the text of a sub expression can be cut out
+      Object.defineProperty(token, 'end', { value: this.position, enumerable: false });
       tokens.push(token);
       // a number with a decimal point is only a number after # (decimalValue = ["-"] 1*digit "." 1*digit,
       // always in "#" numericValue): elsewhere a "." after an SCTID is the dot of a dotted attribute
@@ -542,6 +545,20 @@ class ECLParser {
     }
   }
 
+  /**
+   * Run a parse step that gives an expression constraint, and note on its node the tokens it was
+   * read from: span = [first, after the last] (not enumerable). The text between them is the
+   * expression on its own (sqlite-v2 hands a sub expression its engine can't evaluate to this ECL)
+   */
+  #spanned(fn) {
+    const start = this.position;
+    const node = fn();
+    if (node && typeof node === 'object') {
+      Object.defineProperty(node, 'span', { value: [start, this.position], enumerable: false, writable: true, configurable: true });
+    }
+    return node;
+  }
+
   error(message) {
     throw new Error(`Parser error at token ${this.position}: ${message}. Current token: ${this.current.type}(${this.current.value})`);
   }
@@ -579,7 +596,7 @@ class ECLParser {
   }
 
   parseExpressionConstraint() {
-    return this.#nested(() => this.parseCompoundExpressionConstraint());
+    return this.#spanned(() => this.#nested(() => this.parseCompoundExpressionConstraint()));
   }
 
   parseCompoundExpressionConstraint() {
@@ -629,6 +646,10 @@ class ECLParser {
   }
 
   parseRefinedExpressionConstraint() {
+    return this.#spanned(() => this._parseRefinedExpressionConstraint());
+  }
+
+  _parseRefinedExpressionConstraint() {
     let base = this.parseDottedExpressionConstraint();
 
     if (this.match(ECLTokenType.COLON)) {
@@ -646,6 +667,10 @@ class ECLParser {
   }
 
   parseDottedExpressionConstraint() {
+    return this.#spanned(() => this._parseDottedExpressionConstraint());
+  }
+
+  _parseDottedExpressionConstraint() {
     let base = this.parseSubExpressionConstraint();
 
     const attributes = [];
@@ -667,6 +692,10 @@ class ECLParser {
   }
 
   parseSubExpressionConstraint() {
+    return this.#spanned(() => this._parseSubExpressionConstraint());
+  }
+
+  _parseSubExpressionConstraint() {
     if (++this.terms > MAX_ECL_TERMS) {
       this.error(`The expression has more than ${MAX_ECL_TERMS} terms`);
     }
@@ -2477,15 +2506,17 @@ function wildTermMatcher(value) {
   // the same pattern as an SQL LIKE (ESCAPE '\\'): the same answer for a term of ASCII text, where
   // LIKE folds case as toLowerCase does (sqlite-v2's description scan)
   const like = parts.map(p => p.replace(/[\\%_]/g, c => '\\' + c)).join('%');
+  // testLower: the test of a term already in lower case (a filter with many terms lowers each
+  // description once, not once for each of them)
   if (parts.length === 1) {
     const whole = (term) => term.toLowerCase() === first;
+    whole.testLower = (t) => t === first;
     whole.pieces = pieces;
     whole.like = like;
     return whole;
   }
   const middle = parts.slice(1, -1).filter(p => p.length > 0);
-  const m = (term) => {
-    const t = term.toLowerCase();
+  const testLower = (t) => {
     if (t.length < first.length + last.length || !t.startsWith(first)) {
       return false;
     }
@@ -2499,6 +2530,8 @@ function wildTermMatcher(value) {
     }
     return t.length - pos >= last.length && t.endsWith(last);
   };
+  const m = (term) => testLower(term.toLowerCase());
+  m.testLower = testLower;
   m.pieces = pieces;
   m.like = like;
   return m;

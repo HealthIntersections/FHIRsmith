@@ -120,14 +120,14 @@ async function aliasEntries(provider, specs) {
 }
 
 /** whether a code read through a scheme's identifier is in a filter set: every filter holds for it */
-function aliasMember(provider, set, c) {
+async function aliasMember(provider, set, c) {
   const S = provider.store;
   const listed = S.listed(provider._stats());
   if (listed && !listed.has(c.id)) return false;
   for (const sp of set.specs || []) {
     const h = aliasHolds(S, sp, c.alias.scheme, c.alias.conceptCode);
     if (h === false) return false;
-    if (h === null && !provider.engine.contains(sp.node, c.id, provider._trace)) return false;
+    if (h === null && !(await provider.engine.containsAsync(sp.node, c.id, provider._trace, provider._pause()))) return false;
   }
   return true;
 }

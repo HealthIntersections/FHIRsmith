@@ -447,7 +447,7 @@ class SnomedV2Provider extends SqliteV2Provider {
       }
       // any other filter: its focus concept is tested (as main does)
       const node = await this._compiled(() => this._compiler().filter(f.prop, f.op, f.value));
-      if (!this.engine.contains(node, ctxt.getReference(), this._trace)) return false;
+      if (!(await this.engine.containsAsync(node, ctxt.getReference(), this._trace, this._pause()))) return false;
     }
     return true;
   }
@@ -784,7 +784,9 @@ const SNOMED_RULES = Object.freeze({
       if ((err && err.eclInvalid) || /is not known/.test(msg)) throw new FilterError(msg, { eclUnknown: true });
       throw new Unsupported('ecl-feature', msg);
     }
-    const node = { t: 'ids', ids: kept.bm.toArray(), label: 'ECL (main) ' + text.slice(0, 60) };
+    // mainEcl: what the node is, for its key (evaluate.js key: not its ids, which can be 100,000s,
+    // written out again for each node above it)
+    const node = { t: 'ids', ids: kept.bm.toArray(), mainEcl: String(text), label: 'ECL (main) ' + text.slice(0, 60) };
     if (kept.order) node.order = kept.order;
     return node;
   },

@@ -16,7 +16,7 @@ const { importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers')
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { settings } = require('../../tx/sqlite-v2/settings');
-const { SetCache, setCache } = require('../../tx/sqlite-v2/set-cache');
+const { SetCache, setCache, entryCost } = require('../../tx/sqlite-v2/set-cache');
 const { Evaluator } = require('../../tx/sqlite-v2/engine/evaluate');
 const { KIND } = require('../../tx/sqlite-v2/store');
 const { TestUtilities } = require('../test-utilities');
@@ -31,7 +31,8 @@ describe('SetCache', () => {
 
   test('keeps sets frozen, least recently used dropped first, within setCacheMB', () => {
     const c = new SetCache();
-    settings.setCacheMB = 300 / 1048576; // 300 bytes
+    // room for three sets of 100 bytes (each counted with what its entry costs: entryCost)
+    settings.setCacheMB = 3 * entryCost('1:a', 100) / 1048576;
     const a = c.put('1:a', bm(10), 100);
     expect(a.isFrozen).toBe(true);
     expect(() => a.add(99999)).toThrow(/frozen/);
@@ -41,13 +42,13 @@ describe('SetCache', () => {
     c.put('1:d', bm(10), 100);
     expect(c.get('1:b')).toBeUndefined();
     expect(c.get('1:a')).toBe(a);
-    expect(c.bytes).toBe(300);
+    expect(c.bytes).toBe(3 * entryCost('1:a', 100));
     expect(c.stats.evictions).toBe(1);
   });
 
   test('one bigger than the bound, or with setCacheMB 0, is not kept (nor frozen)', () => {
     const c = new SetCache();
-    settings.setCacheMB = 100 / 1048576;
+    settings.setCacheMB = entryCost('1:x', 100) / 1048576;
     const big = c.put('1:x', bm(10), 101);
     expect(big.isFrozen).toBe(false);
     expect(c.size).toBe(0);
@@ -57,6 +58,59 @@ describe('SetCache', () => {
     expect(c.stats.uncached).toBe(2);
   });
 
+  // a key with no set in the file is kept as the empty set, 16 bytes: a million of them were counted
+  // as 15 MB and held 150 MB of the heap
+  test('an entry is counted with what keeping it costs, so small sets cannot outgrow the bound', () => {
+    const c = new SetCache();
+    settings.setCacheMB = 1;
+    const empty = new RoaringBitmap32();
+    for (let i = 0; i < 50000; i++) c.put('1:7:5:' + i + ':0', empty, 16);
+    expect(c.bytes).toBeLessThanOrEqual(1048576);
+    // (16 bytes each would be 65,536 of them in 1 MB: all 50,000 kept)
+    expect(c.size).toBeLessThan(10000);
+    expect(c.size * entryCost('1:7:5:49999:0', 16)).toBeGreaterThan(1048576 - 2 * entryCost('1:7:5:49999:0', 16));
+  });
+
+  // dropping the oldest by iterating the Map from its start walked over every entry deleted before
+  // it: each put into a full cache took longer than the last (20,000 puts: 90 ms, then 630 ms and
+  // climbing), and a request reading 340,000 sets after one that filled the cache timed out
+  test('adding to a full cache costs the same however many have been dropped before', () => {
+    const c = new SetCache();
+    settings.setCacheMB = 8;
+    const empty = new RoaringBitmap32();
+    let k = 0;
+    while (c.stats.evictions === 0) c.put('a:' + (k++), empty, 16);
+    const full = c.size;
+    const round = () => {
+      const t = performance.now();
+      for (let i = 0; i < 20000; i++) c.put('b:' + (k++), empty, 16);
+      return performance.now() - t;
+    };
+    const first = round();
+    let last = 0;
+    for (let i = 0; i < 12; i++) last = round();
+    expect(c.size).toBeLessThanOrEqual(full + 1);
+    // (it grew sevenfold in five rounds; the margin is for a busy machine)
+    expect(last).toBeLessThan(Math.max(first * 4, 50));
+  });
+
+  test('the order sets are dropped in follows their use, through gets and replacements', () => {
+    const c = new SetCache();
+    settings.setCacheMB = 3 * entryCost('1:a', 10) / 1048576;
+    c.put('1:a', bm(1), 10);
+    c.put('1:b', bm(1), 10);
+    c.put('1:c', bm(1), 10);
+    c.get('1:a');
+    c.put('1:b', bm(2), 10); // replaced: most recently used
+    c.put('1:d', bm(1), 10); // c goes
+    expect([...c.entries.keys()].sort()).toEqual(['1:a', '1:b', '1:d']);
+    c.put('1:e', bm(1), 10); // a goes
+    expect([...c.entries.keys()].sort()).toEqual(['1:b', '1:d', '1:e']);
+    expect(c.get('1:b').size).toBe(2);
+    c.dropStore(1);
+    expect([c.size, c.bytes, c.oldest, c.newest]).toEqual([0, 0, null, null]);
+  });
+
   test('a file\'s sets go when it is closed; clear', () => {
     const c = new SetCache();
     settings.setCacheMB = 1;
@@ -64,7 +118,7 @@ describe('SetCache', () => {
     c.put('7:b', bm(2), 10);
     c.put('8:a', bm(2), 10);
     c.dropStore(7);
-    expect([c.size, c.bytes]).toEqual([1, 10]);
+    expect([c.size, c.bytes]).toEqual([1, entryCost('8:a', 10)]);
     expect(c.clear()).toBe(1);
     expect([c.size, c.bytes]).toEqual([0, 0]);
   });

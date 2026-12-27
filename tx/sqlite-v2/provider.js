@@ -1547,7 +1547,7 @@ class SqliteV2Provider extends BaseCSServices {
     const compat = this.store.compat;
     // compatibility.filterUnknownCodeMessageId: the reason for a code a value-set filter check cannot locate
     if (!r.context) return compat.filterUnknownCodeMessageId ? this._message(compat.filterUnknownCodeMessageId, code) : r.message;
-    if (r.context.alias ? this._aliasMember(set, r.context) : this._member(set, r.context.id)) return r.context;
+    if (await (r.context.alias ? this._aliasMember(set, r.context) : this._member(set, r.context.id))) return r.context;
     // compatibility.filterRejectMessageId: the reason for a located code the clause does not select
     return compat.filterRejectMessageId ? this._message(compat.filterRejectMessageId, code) : null;
   }
@@ -1557,13 +1557,14 @@ class SqliteV2Provider extends BaseCSServices {
     return c.alias ? this._aliasMember(set, c) : this._member(set, c.id);
   }
 
-  _member(set, id) {
+  /** is the concept in the filter set? Worked out with the request's pauses and limits (Engine.containsAsync) */
+  async _member(set, id) {
     if (set.bm) return set.bm.has(id);
     if (set.ids) {
       set.bm = new RoaringBitmap32(set.ids);
       return set.bm.has(id);
     }
-    return this.engine.contains(set.node, id, this._trace);
+    return this.engine.containsAsync(set.node, id, this._trace, this._pause());
   }
 
   async filterFinish() { }
