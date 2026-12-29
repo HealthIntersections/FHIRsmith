@@ -6,7 +6,7 @@
 
 const {XMLParser} = require('fast-xml-parser');
 const {
-  ConceptKind, Operator, TokenType, UcumException, Decimal, Utilities,
+  ConceptKind, Operator, TokenType, UcumException, Decimal,
   BaseUnit, DefinedUnit, Prefix, Value, Term, Symbol, Factor, Canonical, CanonicalUnit,
   Registry
 } = require('./ucum-types.js');
