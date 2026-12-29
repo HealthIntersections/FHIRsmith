@@ -13904,6 +13904,42 @@ describe('UCUM', () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-canonical-bad"}, "4.0");
   });
 
+  it("expand-ucum-canonical-unit" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"expand-ucum-canonical-unit"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-good" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-good"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-good" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-good"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-self" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-self"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-self" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-self"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-canonical" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-canonical"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-canonical" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-canonical"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-bad" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-bad"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-bad" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-bad"}, "4.0");
+  });
+
   it("validate-all-canonical-good" + 'R5', async () => {
     await runTest({"suite":"UCUM","test":"validate-all-canonical-good"}, "5.0");
   });
@@ -13966,6 +14002,54 @@ describe('UCUM', () => {
 
   it("validate-ucum-all-annotated-bracket" + 'R4', async () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-all-annotated-bracket"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-space" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-space-in-term" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space-in-term"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space-in-term" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space-in-term"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-nested" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-nested"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-nested" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-nested"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-unclosed" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-unclosed"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-unclosed" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-unclosed"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-chars" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-chars"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-chars" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-chars"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-underscore" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-underscore"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-underscore" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-underscore"}, "4.0");
   });
 
   it("ucum-subsumes-equivalent" + 'R5', async () => {
@@ -25643,6 +25727,26 @@ describe('UCUM', () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-canonical-bad"}, "5.0");
   });
 
+  it("expand-ucum-canonical-unit" + 'R4-cached', async () => {
+    await runTest({"suite":"UCUM","test":"expand-ucum-canonical-unit"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-good" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-good"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-self" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-self"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-canonical" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-canonical"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-bad" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-bad"}, "5.0");
+  });
+
   it("validate-all-canonical-good" + 'R5-cached', async () => {
     await runTest({"suite":"UCUM","test":"validate-all-canonical-good"}, "5.0");
   });
@@ -25673,6 +25777,30 @@ describe('UCUM', () => {
 
   it("validate-ucum-all-annotated-bracket" + 'R5-cached', async () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-all-annotated-bracket"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space-in-term" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space-in-term"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-nested" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-nested"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-unclosed" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-unclosed"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-chars" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-chars"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-underscore" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-underscore"}, "5.0");
   });
 
   it("ucum-subsumes-equivalent" + 'R5-cached', async () => {

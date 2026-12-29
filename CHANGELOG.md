@@ -5,15 +5,7 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.6] - 2026-mm-dd
-
-### Security
-
-- 
-
-### Added
-
-- 
+## [1.2.6] - 2026-12-30
 
 ### Changed
 
@@ -31,14 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - library (FHIRPath type checking): the type of `repeat()` is the types of every round, not only the first: `Patient.repeat(children()).lowerLimit` was reported as a name that isn't valid for any of the possible types
 - library: a StructureDefinition whose elements refer to each other by contentReference (`X.a` to `#X.b`, and `X.b` to `#X.a`), or that has an element with no path, gets an error saying so when its children are asked for (snapshot generation, the element model), not a stack overflow or a `TypeError`
 - publisher: a publication run's working copies of the IG (the publisher's `ig-builds` and `web-root` folders) are made in `publish-temp` in the task folder, not the system temp folder, and removed once the web folder is pushed. They were never removed, so on a server whose `/tmp` is in memory they accumulated until builds failed with `No space left on device`
-
-### Removed
-
--
+- tx (UCUM): an annotation can only contain the characters 33 - 126: one with a space (`{delivered dose}`), a control character or DEL in it was accepted as a valid code, and is now an error saying which
+- tx (UCUM): the value of a `canonical` filter is a unit, and need not be in canonical form itself: `canonical = a` selects the units of time, as `canonical = s` does (it selected nothing; the FHIR specification's all-time-units value set is `canonical = a`). A value that isn't a UCUM unit is an error (422), and a filter for the dimensionless units is no longer treated as no filter at all
+- tx (UCUM): character references in the UCUM essence are read as the character they stand for: the name of the ampere was `amp&#232;re`, not `ampère`
+- library (FHIRPath): the precision of `lowBoundary()` and `highBoundary()` on a date or dateTime is the number of digits, as `precision()` counts them, not the length of the string: 10 is the hour and 12 the minute (`@2014-03.lowBoundary(10)` is `@2014-03-01T00+14:00`; 10 gave the day, and 12 was an error), 7 is an error, and a date with no precision given gets its boundary to the day
+- library (FHIRPath type checking): `repeat()` on something with no types (`{}.repeat(...)`) no longer goes around forever
+- library (snapshot generation): profiles that can't have a snapshot get an error saying why, not a stack overflow or a request that never ends: a profile that is its own base, additional base or imposed profile (directly, or by way of others), a chain of more than 100 profiles with no snapshot, a differential path with more than 100 levels, and a differential element that isn't under the differential's first element. Errors in the profile are reported as such (`DefinitionException`), not as internal errors
+- library (snapshot generation): generating a snapshot no longer changes the mappings of the profile an element's type refers to (they were shared, then merged into), nor adds an empty type to an element that has none; an `alias`, `condition` or `valueAlternatives` entry with no value, and an extension with no url in the base, are passed over
 
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.2.6 passed all 6877 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v7.0.11)
 
 ## [1.2.5] - 2026-12-27
 
