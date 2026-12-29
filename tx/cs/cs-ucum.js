@@ -27,7 +27,8 @@ class UcumContext {
  * UCUM canonical unit filters
  */
 class UcumFilter {
-  constructor(canonical = '') {
+  // canonical: the canonical units that the codes must have. '' is the dimensionless units; null is no filter
+  constructor(canonical = null) {
     this.canonical = canonical;
     this.cursor = -1; // Used for iteration
     this.codes = undefined;
@@ -288,7 +289,16 @@ class UcumCodeSystemProvider extends BaseCSServices {
         this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
     }
 
-    const ucumFilter = new UcumFilter(value);
+    // the filter selects the units that have the same canonical units as the value: the value is a unit, and
+    // need not be in canonical form itself (canonical = a is the units of time, as canonical = s is)
+    let canonical;
+    try {
+      canonical = value === '' ? null : this.ucumService.getCanonicalUnits(value);
+    } catch (error) {
+      throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODED_INVALID',
+        this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_CODED_INVALID', this.opContext.langs, [prop, value, error.message]), 'vs-invalid', 422);
+    }
+    const ucumFilter = new UcumFilter(canonical);
     filterContext.filters.push(ucumFilter);
     if (filterContext.forIterate) {
       if (!this.commonUnits) {
@@ -297,7 +307,7 @@ class UcumCodeSystemProvider extends BaseCSServices {
       let set = [];
       for (let concept of this.commonUnits.units) {
         try {
-          if (concept.canonical === value) {
+          if (concept.canonical === canonical) {
             set.push(concept);
           }
         } catch (error) {
@@ -352,7 +362,7 @@ class UcumCodeSystemProvider extends BaseCSServices {
       return `Invalid UCUM code: ${validationResult}`;
     }
 
-    if (!set.canonical) {
+    if (set.canonical === null) {
       // Special enumeration case - check if in common units
       if (this.commonUnits) {
         const found = this.commonUnits.units.find(concept => concept.code == code);
@@ -386,7 +396,7 @@ class UcumCodeSystemProvider extends BaseCSServices {
 
     const ctxt = await this.#ensureContext(concept);
 
-    if (!set.canonical) {
+    if (set.canonical === null) {
       // Special enumeration case
       if (this.commonUnitList) {
         return this.commonUnitList.some(c => c.code === ctxt.code);
@@ -518,8 +528,8 @@ class UcumCodeSystemFactory extends CodeSystemFactoryProvider {
         let concept = { code: c.code, display : c.display };
         try {
           let canonical = this.ucumService.getCanonicalUnits(c.code);
-          if (canonical) {
-            concept.canonical = canonical;
+          if (canonical !== null && canonical !== undefined) {
+            concept.canonical = canonical; // '' for the dimensionless units
           }
         } catch (err) {
           // nothing

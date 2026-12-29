@@ -135,6 +135,12 @@ class Compiler {
     // then_link rows over an ordered list property in the list's order (implicitValueSets enumerate)
     this.listOrder = !!opts.listOrder;
     this.codeMap = new Map(); // codes resolved while compiling this request (one statement for all)
+    // a property's stored values, read once while compiling this request (propValues), and
+    // literalKeys' indexes of them. An `in` list compiles a value at a time (rowFilter), and each
+    // value read every stored value again: 1,093 values of LOINC EXAMPLE_UNITS, 1,093 reads of
+    // 1,093 rows, 220 ms unbroken; a property with 100,000 values would be minutes
+    this.valuesMemo = new Map();
+    this.keyIndexes = new Map();
     // the request's ECL time budget (ecl-budget.js), when there is a request
     this.eclBudget = term.eclBudget || null;
   }
@@ -562,7 +568,7 @@ class Compiler {
           node = this.bothValues(p, vals);
         } else if (op === '=' && ['integer', 'decimal', 'dateTime'].includes(p.type) && /^(eq|ne|gt|lt|ge|le|sa|eb|ap)./.test(String(value))) {
           // R5 CodeSystem 4.8.15.1: FHIR search prefixes on integer, decimal and dateTime properties
-          node = litSets(p.id, this.store.propValues(p.id, this.stats).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
+          node = litSets(p.id, this.propValues(p.id).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
         } else {
           node = litSets(p.id, this.literalKeys(p, vals, exact, asDisplay));
         }
@@ -585,8 +591,8 @@ class Compiler {
           const labels = this.store.valueLabels(p);
           if (labels) {
             const re = regexUtilities.compile('^(?:' + value + ')$');
-            const keys = Object.keys(labels).filter((k) => re.test(String(labels[k])));
-            return litSets(p.id, this.store.propValues(p.id, this.stats).map((r) => r.value).filter((x) => keys.includes(String(x))));
+            const keys = new Set(Object.keys(labels).filter((k) => re.test(String(labels[k]))));
+            return litSets(p.id, this.propValues(p.id).map((r) => r.value).filter((x) => keys.has(String(x))));
           }
         }
         return { t: 'litMatch', pid: p.id, re: value };
@@ -620,9 +626,29 @@ class Compiler {
       else lits.push(lit ? v.replace(/^#/, '').replace(/^"(.*)"$/, '$1') : v);
     }
     if (lits.length) {
-      const keys = this.store.propValues(p.id, this.stats, 2);
+      // the keys a value names: its text, or (a number) its number - looked up, not a scan of every
+      // key for each value (rowFilter compiles an `in` list a value at a time)
+      const keys = this.propValues(p.id, 2);
+      const mk = p.id + ':both';
+      let ix = this.keyIndexes.get(mk);
+      if (!ix) {
+        ix = { byText: new Map(), byNumber: new Map() };
+        keys.forEach((r, i) => {
+          const t = String(r.value);
+          if (!ix.byText.has(t)) ix.byText.set(t, []);
+          ix.byText.get(t).push(i);
+          if (typeof r.value === 'number') {
+            if (!ix.byNumber.has(r.value)) ix.byNumber.set(r.value, []);
+            ix.byNumber.get(r.value).push(i);
+          }
+        });
+        this.keyIndexes.set(mk, ix);
+      }
+      const { byText, byNumber } = ix;
       for (const v of lits) {
-        for (const r of keys) if (String(r.value) === v || (typeof r.value === 'number' && Number(v) === r.value)) items.push({ t: 'set', kind: KIND.prop, pid: p.id, value: r.value, vk: 2 });
+        const n = Number(v);
+        const at = new Set([...(byText.get(v) || []), ...(Number.isNaN(n) ? [] : byNumber.get(n) || [])]);
+        for (const i of [...at].sort((x, y) => x - y)) items.push({ t: 'set', kind: KIND.prop, pid: p.id, value: keys[i].value, vk: 2 });
       }
     }
     return items.length === 0 ? { t: 'empty' } : items.length === 1 ? items[0] : { t: 'or', items };
@@ -664,19 +690,70 @@ class Compiler {
    * (ignoring case)
    */
   literalKeys(p, vals, exact = false, asDisplay = false) {
-    const keys = this.store.propValues(p.id, this.stats);
-    const out = new Set();
-    const labels = asDisplay ? this.store.valueLabels(p) : null;
     const fold = (x) => String(x).toLowerCase();
+    const index = this.keyIndex(p, exact);
+    const labels = asDisplay ? this.labelIndex(p) : null;
+    const out = new Set();
     for (const v of vals) {
       const want = [v];
-      if (labels) for (const [k, d] of Object.entries(labels)) if (fold(d) === fold(v)) want.push(k);
-      for (const r of keys) {
-        const sv = String(r.value);
-        if (want.some((w) => (exact ? sv === w : fold(sv) === fold(w)))) out.add(r.value);
-      }
+      if (labels) for (const k of labels.get(fold(v)) || []) want.push(k);
+      // (a value's keys in stored order, as the scan of every key found them)
+      const hits = new Set();
+      for (const w of want) for (const x of index.get(exact ? String(w) : fold(w)) || []) hits.add(x);
+      if (hits.size > 1) for (const x of index.order.filter((y) => hits.has(y))) out.add(x);
+      else for (const x of hits) out.add(x);
     }
     return [...out];
+  }
+
+  /** the stored values of a property (store.propValues), read once in this request */
+  propValues(pid, vk = 0) {
+    const k = pid + ':' + vk;
+    let r = this.valuesMemo.get(k);
+    if (!r) {
+      r = this.store.propValues(pid, this.stats, vk);
+      this.valuesMemo.set(k, r);
+    }
+    return r;
+  }
+
+  /** a property's stored values by their text (exact) or their lower-case text: literalKeys */
+  keyIndex(p, exact) {
+    const k = p.id + ':' + (exact ? 'x' : 'f');
+    let m = this.keyIndexes.get(k);
+    if (!m) {
+      m = new Map();
+      m.order = [];
+      for (const r of this.propValues(p.id)) {
+        const t = exact ? String(r.value) : String(r.value).toLowerCase();
+        let a = m.get(t);
+        if (!a) m.set(t, a = []);
+        a.push(r.value);
+        m.order.push(r.value);
+      }
+      this.keyIndexes.set(k, m);
+    }
+    return m;
+  }
+
+  /** a property's value labels by their lower-case text: the keys they label */
+  labelIndex(p) {
+    const k = p.id + ':labels';
+    let m = this.keyIndexes.get(k);
+    if (m === undefined) {
+      const labels = this.store.valueLabels(p);
+      m = labels ? new Map() : null;
+      if (labels) {
+        for (const [key, d] of Object.entries(labels)) {
+          const t = String(d).toLowerCase();
+          let a = m.get(t);
+          if (!a) m.set(t, a = []);
+          a.push(key);
+        }
+      }
+      this.keyIndexes.set(k, m);
+    }
+    return m;
   }
 
   // ---- ECL -----------------------------------------------------------------------------------
@@ -981,7 +1058,7 @@ class Compiler {
       const vals = (f.values || []).map(String);
       const cmp = { '=': (x) => vals.includes(x), '!=': (x) => !vals.includes(x), '<': (x) => x < vals[0], '<=': (x) => x <= vals[0], '>': (x) => x > vals[0], '>=': (x) => x >= vals[0] }[f.operator];
       if (!p || !cmp) throw new Unsupported('ecl-feature', 'effectiveTime ' + f.operator);
-      return litSets(p.id, S.propValues(p.id, this.stats).filter((r) => cmp(String(r.value).replace(/-/g, ''))).map((r) => r.value));
+      return litSets(p.id, this.propValues(p.id).filter((r) => cmp(String(r.value).replace(/-/g, ''))).map((r) => r.value));
     }
     throw new Unsupported('ecl-feature', 'concept filter ' + f.field);
   }
@@ -1146,7 +1223,7 @@ class Compiler {
         test = opName === 'EQUALS' ? any : (x) => !isNum(x) && !tests.some((t) => t(String(x)));
       }
       if (!test) throw new Unsupported('ecl-feature', 'concrete ' + opName);
-      const keys = S.propValues(pid, this.stats).filter((r) => test(r.value)).map((r) => r.value);
+      const keys = this.propValues(pid).filter((r) => test(r.value)).map((r) => r.value);
       items.push(litSets(pid, keys));
     }
     if (!items.length) return { t: 'empty' };
@@ -1289,8 +1366,14 @@ function pidsOf(p) {
 }
 
 /** literal property = any of the stored keys: their prop sets (prefetched in one statement) */
+// more values than this: one node for them all, which the evaluator loads a piece at a time
+// (evaluate.js 'sets'). tx.fhir.org, 2026-12: (392259005 OR ...) : * > #100 compiled to an OR of a
+// set for each of thousands of drug strengths, loaded at once before evaluating: 14 s, unbroken
+const LIT_SETS_INLINE = 64;
+
 function litSets(pid, keys) {
   if (!keys.length) return { t: 'empty' };
+  if (keys.length > LIT_SETS_INLINE) return { t: 'sets', kind: KIND.prop, pid, values: keys };
   const items = keys.map((v) => ({ t: 'set', kind: KIND.prop, pid, value: v }));
   return items.length === 1 ? items[0] : { t: 'or', items };
 }

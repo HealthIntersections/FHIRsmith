@@ -11,7 +11,6 @@ const request = require('supertest');
 const { getTestApp, shutdownTestApp } = require('./setup');
 const ValueSet = require('../../tx/library/valueset');
 const { CodeSystem } = require('../../tx/library/codesystem');
-const { ValidateWorker } = require('../../tx/workers/validate');
 
 const CS_URL = 'http://example.org/fhir/CodeSystem/batch-cs';
 const CS = {
@@ -100,7 +99,7 @@ describe('CodeSystem/$batch-validate-code', () => {
 
     test('a value set and a code system: one of each made, and every entry answered from them', async () => {
       const hashed = jest.spyOn(ValueSet.prototype, 'prepareExpansionKeyHash');
-      const wrapped = jest.spyOn(ValidateWorker.prototype, 'wrapRawResource');
+      const wrapped = jest.spyOn(ValueSet, 'createAsync');
       const made = jest.spyOn(CodeSystem, 'createAsync');
       const rs = await vsBatch([{ name: 'tx-resource', resource: CS }, { name: 'tx-resource', resource: VS }, ...entries()]);
       expect(rs.map(r => param(r, 'result').valueBoolean)).toEqual([true, false, false, true, false, true]);
