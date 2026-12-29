@@ -886,6 +886,17 @@ class PublisherModule {
     }
   }
 
+  // Run the part of a publication that leaves uncommitted changes in the web folder; if it fails, reset the web
+  // folder (see resetWebFolder: it logs, and never throws) and fail with the original error
+  async withWebFolderReset(task, website, action) {
+    try {
+      return await action();
+    } catch (err) {
+      await this.resetWebFolder(task, website);
+      throw err;
+    }
+  }
+
   // Confirm the package.tgz files that landed in the web tree are publication builds,
   // not the draft. Throws (failing the task) if a draft package was published.
   async verifyPublishedPackage(task, website, draftDir) {
@@ -1190,39 +1201,42 @@ class PublisherModule {
     // removes the copies. Left to itself that's the system temp folder - on the server a tmpfs, so the copies sit in
     // memory until it fills. Give it a folder in the task directory, which this process removes once the IG is published
     const publishTempDir = this.publicationTempDir(taskDir);
-    await this.runPublisherGoPublish(task.id, publisherJar, draftDir, website.local_folder,
-        registryDir, historyDir, templatesDir, zipsDir, publishTempDir, publishLogFile);
 
-    // Step 5: Verify publication succeeded by checking for the log file
-    const pubLogName = task.npm_package_id + '#' + task.version + '.log';
-    const pubLogPath = path.join(zipsDir, pubLogName);
-    if (!fs.existsSync(pubLogPath)) {
-      throw new Error('Publication verification failed: ' + pubLogName + ' not found in zips directory');
-    }
-    await this.logTaskMessage(task.id, 'info', 'Publication run verified: ' + pubLogName + ' found');
+    // From the moment go-publish starts until the commit, the web folder holds this publication's output, uncommitted
+    // (and staged, once 'git add' has run). If anything fails in that time - the publisher, the checks, the commit -
+    // put the web folder back as it was: otherwise the next publication to this website can't pull ('Your index
+    // contains uncommitted changes'), or its 'git add .' sweeps up this one's leftovers.
+    // The push is outside this: once committed the folder is clean, and a commit that couldn't be pushed is replayed
+    // and pushed by the next publication's pull --rebase
+    await this.withWebFolderReset(task, website, async () => {
+      await this.runPublisherGoPublish(task.id, publisherJar, draftDir, website.local_folder,
+          registryDir, historyDir, templatesDir, zipsDir, publishTempDir, publishLogFile);
 
-    // Step 5b: Verify the published package is actually a publication build.
-    // If the IG Publisher's publication run skipped package regeneration (e.g. a Jekyll
-    // or template failure), the draft package - flagged notForPublication with a file://
-    // url - can survive into the web tree. Catch that here, before anything is committed.
-    // If the check fails, the go-publish output is left uncommitted in the web folder, where the
-    // next publication's 'git add .' would sweep it up - so put the web folder back as it was.
-    try {
+      // Step 5: Verify publication succeeded by checking for the log file
+      const pubLogName = task.npm_package_id + '#' + task.version + '.log';
+      const pubLogPath = path.join(zipsDir, pubLogName);
+      if (!fs.existsSync(pubLogPath)) {
+        throw new Error('Publication verification failed: ' + pubLogName + ' not found in zips directory');
+      }
+      await this.logTaskMessage(task.id, 'info', 'Publication run verified: ' + pubLogName + ' found');
+
+      // Step 5b: Verify the published package is actually a publication build.
+      // If the IG Publisher's publication run skipped package regeneration (e.g. a Jekyll
+      // or template failure), the draft package - flagged notForPublication with a file://
+      // url - can survive into the web tree. Catch that here, before anything is committed.
       await this.verifyPublishedPackage(task, website, draftDir);
-    } catch (err) {
-      await this.resetWebFolder(task, website);
-      throw err;
-    }
 
-    // Step 5c: Move anything too big for GitHub out of the web folder, before it gets staged
-    await this.archiveLargeFiles(task, website);
+      // Step 5c: Move anything too big for GitHub out of the web folder, before it gets staged
+      await this.archiveLargeFiles(task, website);
 
-    // Step 6: Commit and push the web folder
-    await this.logTaskMessage(task.id, 'info', 'Committing changes to web folder...');
-    const gitUrl = 'https://github.com/' + task.github_org + '/' + task.github_repo + '.git';
-    const commitMsg = 'publish ' + task.npm_package_id + '#' + task.version + ' from ' + gitUrl + ' ' + task.git_branch;
-    await this.runCommand('git', ['add', '.'], { cwd: website.git_root }, task.id, 'Staging web folder changes');
-    await this.runCommand('git', ['commit', '-m', commitMsg], { cwd: website.git_root }, task.id, 'Committing web folder changes');
+      // Step 6: Commit the web folder, then push it
+      await this.logTaskMessage(task.id, 'info', 'Committing changes to web folder...');
+      const gitUrl = 'https://github.com/' + task.github_org + '/' + task.github_repo + '.git';
+      const commitMsg = 'publish ' + task.npm_package_id + '#' + task.version + ' from ' + gitUrl + ' ' + task.git_branch;
+      await this.runCommand('git', ['add', '.'], { cwd: website.git_root }, task.id, 'Staging web folder changes');
+      await this.runCommand('git', ['commit', '-m', commitMsg], { cwd: website.git_root }, task.id, 'Committing web folder changes');
+    });
+
     await this.pushWithRebase(task, website.git_root, 'web folder');
 
     // The publication build is on the web site and zipped in the zips directory: the working copies aren't needed.

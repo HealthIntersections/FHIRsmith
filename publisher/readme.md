@@ -27,6 +27,10 @@ and a checkout of each website's web folder on the server, and push access to th
    IG registry. With a `github-app`, it then tags the IG source repository and makes a GitHub
    release with a zip of the source - a failure there is only a warning.
 
+If a publication fails between the start of the go-publish run and the commit, the web folder is
+reset (`git reset --hard`, `git clean -fd` in its git root), so the next publication starts from a
+clean folder. A commit that could not be pushed stays, and goes out with the next publication.
+
 A task that fails can be retried. Only one task runs at a time.
 
 ## Configuration

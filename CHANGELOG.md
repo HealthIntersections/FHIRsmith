@@ -5,6 +5,32 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.7] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- 
+
+### Changed
+
+- 
+
+### Fixed
+
+- 
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.6] - 2026-12-30
 
 ### Changed
@@ -22,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - tx ($expand): `property=*` on LOINC no longer takes time that grows with the square of a concept's property values: LOINC Parts are the target of up to 185,135 links (LP432695-7), and adding each value searched the entry's property list, so paging `http://loinc.org/vs` with `property=*` held tx.fhir.org's event loop for 21-30 s. The properties are found through an index (100,000 values: 24 s, now under 2 s)
 - library (FHIRPath type checking): the type of `repeat()` is the types of every round, not only the first: `Patient.repeat(children()).lowerLimit` was reported as a name that isn't valid for any of the possible types
 - library: a StructureDefinition whose elements refer to each other by contentReference (`X.a` to `#X.b`, and `X.b` to `#X.a`), or that has an element with no path, gets an error saying so when its children are asked for (snapshot generation, the element model), not a stack overflow or a `TypeError`
+- publisher: a publication that fails after the IG Publisher has started writing to the web folder - the publisher failing, the checks, the commit - puts the web folder back as it was. Only a failed package check did; any other failure left its output there (staged, when the commit failed), and every later publication to that website failed with `cannot pull with rebase: Your index contains uncommitted changes` until it was cleaned up by hand
 - publisher: a publication run's working copies of the IG (the publisher's `ig-builds` and `web-root` folders) are made in `publish-temp` in the task folder, not the system temp folder, and removed once the web folder is pushed. They were never removed, so on a server whose `/tmp` is in memory they accumulated until builds failed with `No space left on device`
 - tx (UCUM): an annotation can only contain the characters 33 - 126: one with a space (`{delivered dose}`), a control character or DEL in it was accepted as a valid code, and is now an error saying which
 - tx (UCUM): the value of a `canonical` filter is a unit, and need not be in canonical form itself: `canonical = a` selects the units of time, as `canonical = s` does (it selected nothing; the FHIR specification's all-time-units value set is `canonical = a`). A value that isn't a UCUM unit is an error (422), and a filter for the dimensionless units is no longer treated as no filter at all
