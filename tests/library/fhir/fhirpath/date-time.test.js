@@ -232,8 +232,13 @@ describe('DateTimeUtil: boundaries and precision', () => {
   test.each([
     ['low', '2014', 17, '2014-01-01T00:00:00.000+14:00'],
     ['high', '2014-02', 17, '2014-02-28T23:59:59.999-12:00'],
-    ['high', '2016-02', 10, '2016-02-29'],
-    ['high', '1900-02', 10, '1900-02-28'],
+    ['high', '2016-02', 8, '2016-02-29'],
+    ['high', '1900-02', 8, '1900-02-28'],
+    // 10 is the hour and 12 the minute (digits, not the length of the string), with a timezone
+    ['high', '2016-02', 10, '2016-02-29T23-12:00'],
+    ['low', '2014-03', 10, '2014-03-01T00+14:00'],
+    ['low', '2014-03-15T10:30:20+02:00', 12, '2014-03-15T10:30+02:00'],
+    ['high', '2014', 12, '2014-12-31T23:59-12:00'],
     ['low', '2014-01-01T08:05+08:00', 17, '2014-01-01T08:05:00.000+08:00'],
     ['low', '2014-06-15', 6, '2014-06'],
     ['high', '2014', 4, '2014']
@@ -255,6 +260,7 @@ describe('DateTimeUtil: boundaries and precision', () => {
 
   test('a precision the boundary doesn\'t support', () => {
     expect(() => DateTimeUtil.lowBoundaryForDate('2014', 5)).toThrow('Unsupported Date precision');
+    expect(() => DateTimeUtil.lowBoundaryForDate('2014-03', 7)).toThrow('Unsupported Date precision');
     expect(() => DateTimeUtil.lowBoundaryForTime('10:00', 3)).toThrow('Unsupported Time precision');
   });
 

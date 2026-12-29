@@ -27,6 +27,7 @@ const { RoaringBitmap32 } = require('roaring-js');
 const { readMeta, writtenBy, orderOf } = require('./meta');
 const { validateCatalogRows, validateUsesTable, validateFiltersTable, validateStatusAndCompat } = require('./schema-contract');
 const { setCache } = require('./set-cache');
+const { settings } = require('./settings');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -338,7 +339,10 @@ class Store {
       list.push(s);
     };
     const def = this.refsetDef(refsetId);
-    const STEP = 50000;
+    // the concepts a piece covers: as a member filter's (settings.memberRangeChunk). At 50,000, the
+    // inactive concepts of SAME AS (they cluster) came in one piece: 517 ms on the International
+    // edition, held by two tx.fhir.org processes at once for 1 s (2026-12)
+    const STEP = settings.memberRangeChunk;
     for (let lo = this.lo; def && def.types[0] === 'c' && lo <= this.hi; lo += STEP) {
       const rows = this.refsetMemberRows(refsetId, null, { raw: true, conceptsOnly: true, concepts: [lo, lo + STEP - 1] });
       for (const r of rows) {
@@ -350,13 +354,16 @@ class Store {
       yield;
     }
     if (unresolved.length) {
+      yield;
       const ids = this.resolveCodes(unresolved.map(([c]) => c));
       for (const [c, s] of unresolved) {
         const t = ids.get(c);
         if (t != null && t <= this.hi) add(t, s);
       }
     }
+    yield;
     const keys = Uint32Array.from([...byTarget.keys()].sort((a, b) => a - b));
+    yield;
     const starts = new Uint32Array(keys.length + 1);
     let n = 0;
     for (const list of byTarget.values()) n += list.length;

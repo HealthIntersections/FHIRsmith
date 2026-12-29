@@ -1016,11 +1016,13 @@ function applyDatePrecision(v, precision) {
     case 4:
       return v.substring(0, 4);
     case 6:
-    case 7:
       return v.substring(0, 7);
     case 8:
-    case 10:
       return v.substring(0, 10);
+    case 10:
+      return v.substring(0, 13);
+    case 12:
+      return v.substring(0, 16);
     case 14:
       return v.substring(0, 19);
     case 17:
@@ -1045,7 +1047,13 @@ function applyTimePrecision(v, precision) {
   }
 }
 
-/** The earliest a date or date-time could be, at a precision (4: year ... 17: milliseconds) */
+/**
+ * The earliest date/time that a date or dateTime could mean, to the given precision (FHIRPath lowBoundary()).
+ *
+ * The precision is the number of digits, as FHIRPath precision() counts them, not the length of the string:
+ * 4 = year, 6 = month, 8 = day, 10 = hour, 12 = minute, 14 = second, 17 = millisecond. Anything else is an error.
+ * From the hour on, the answer has a timezone: the one the value has, or the one that makes it earliest
+ */
 function lowBoundaryForDate(value, precision) {
   const [v, tzIn] = splitTimezone(value);
   let b = v;
@@ -1056,7 +1064,10 @@ function lowBoundaryForDate(value, precision) {
     b += '-01';
   }
   if (b.length === 10) {
-    b += 'T00:00';
+    b += 'T00';
+  }
+  if (b.length === 13) {
+    b += ':00';
   }
   if (b.length === 16) {
     b += ':00';
@@ -1065,11 +1076,11 @@ function lowBoundaryForDate(value, precision) {
     b += '.000';
   }
   // (Kiribati's time zone: the earliest anywhere)
-  const tz = precision <= 10 ? '' : tzIn || '+14:00';
+  const tz = precision <= 8 ? '' : tzIn || '+14:00';
   return applyDatePrecision(b, precision) + tz;
 }
 
-/** The latest a date or date-time could be, at a precision */
+/** The latest date/time that a date or dateTime could mean, to the given precision (digits: see lowBoundaryForDate) */
 function highBoundaryForDate(value, precision) {
   const [v, tzIn] = splitTimezone(value);
   let b = v;
@@ -1080,7 +1091,10 @@ function highBoundaryForDate(value, precision) {
     b += '-' + dayCount(Number(b.substring(0, 4)), Number(b.substring(5, 7)));
   }
   if (b.length === 10) {
-    b += 'T23:59';
+    b += 'T23';
+  }
+  if (b.length === 13) {
+    b += ':59';
   }
   if (b.length === 16) {
     b += ':59';
@@ -1089,7 +1103,7 @@ function highBoundaryForDate(value, precision) {
     b += '.999';
   }
   // (the latest anywhere)
-  const tz = precision <= 10 ? '' : tzIn || '-12:00';
+  const tz = precision <= 8 ? '' : tzIn || '-12:00';
   return applyDatePrecision(b, precision) + tz;
 }
 

@@ -58,26 +58,37 @@
 
 <script>
 (function() {
-  const valueSets = {{ valueSetsJson }};
-
+  // the value set urls containing what's typed, from the server (op-value-sets), a moment after
+  // the typing stops; the page doesn't carry them all
   function setupTypeahead(inputId, suggestionsId) {
     const input = document.getElementById(inputId);
     const suggestions = document.getElementById(suggestionsId);
     let selectedIndex = -1;
+    let timer = null;
+    let asking = null;
 
     input.addEventListener('input', function() {
-      const query = this.value.toLowerCase();
-      suggestions.innerHTML = '';
-      selectedIndex = -1;
-
+      const query = this.value;
+      clearTimeout(timer);
+      if (asking) asking.abort();
       if (query.length < 2) {
+        suggestions.innerHTML = '';
+        selectedIndex = -1;
         suggestions.style.display = 'none';
         return;
       }
+      timer = setTimeout(function() {
+        asking = new AbortController();
+        fetch('op-value-sets?q=' + encodeURIComponent(query), { signal: asking.signal, headers: { Accept: 'application/json' } })
+          .then(function(r) { return r.ok ? r.json() : []; })
+          .then(function(matches) { show(Array.isArray(matches) ? matches : []); })
+          .catch(function() { /* aborted, or not answered: no suggestions */ });
+      }, 200);
+    });
 
-      const matches = valueSets
-        .filter(vs => vs.toLowerCase().includes(query))
-        .slice(0, 50);
+    function show(matches) {
+      suggestions.innerHTML = '';
+      selectedIndex = -1;
 
       if (matches.length === 0) {
         suggestions.style.display = 'none';
@@ -103,7 +114,7 @@
       }
 
       suggestions.style.display = 'block';
-    });
+    }
 
     input.addEventListener('keydown', function(e) {
       const items = suggestions.querySelectorAll('div');

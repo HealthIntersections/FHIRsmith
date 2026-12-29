@@ -24,6 +24,7 @@ const TX = path.join(__dirname, '../../tx');
 const EXCLUDED = {
   'GET /': 'the home page (HTML)',
   'GET /op.html': 'the operations page (HTML)',
+  'GET /op-value-sets': 'the operations page\'s value set suggestions (for its script)',
   'GET /ecl': 'the ECL page (HTML)',
   'GET /problems.html': 'the problems page (HTML)',
   'GET /info/{id}': 'an external source\'s page (HTML)',

@@ -27,7 +27,8 @@ const PARSER = new XMLParser({
   preserveOrder: true,
   parseTagValue: false,
   parseAttributeValue: false,
-  trimValues: false
+  trimValues: false,
+  htmlEntities: true // (for character references: &#233;)
 });
 
 /** The element name of a node (preserveOrder form), or null for text */

@@ -36,8 +36,10 @@
 //                     no limit). One expression compiled for 175 s on tx.fhir.org, with nothing else
 //                     running (2026-12).
 //   memberRangeChunk  a member filter (^ R {{ M ... }}) reads R's rows about this many concept ids per
-//                     statement, with a pause between: 25,000 (a few thousand rows of a map like the
-//                     ICD-10-CM one). Compiling reads none (engine/compile.js eclMemberFilter).
+//                     statement, with a pause between: 5,000. At 25,000, a filter matching most of the
+//                     ICD-10 map (^ 447562003 {{ M correlationId = 447561005 }}) decoded tens of
+//                     thousands of rows at a time: blocks of 105 ms here, 1 s on tx.fhir.org (2026-12);
+//                     at 5,000, 25 ms, and faster in all. Compiling reads none (engine/compile.js eclMemberFilter).
 //   memberSubjectsChunk  and, for given concepts (a probe's candidates), this many per statement: 500.
 //   descNarrowMin     an ECL description filter on more candidates than this (a refinement:
 //                     (<< 404684003) {{ term = wild:"..." }}) first cuts them to the concepts with a
@@ -62,7 +64,7 @@
 //                     sends reads beyond it through pread() into the 2 MiB page cache, which a
 //                     SNOMED CT file (700+ MiB) misses on most requests.
 
-const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 25000, memberSubjectsChunk: 500, lookupChunk: 2000, descNarrowMin: 1000, descScanShare: 0.15, descScanChunk: 50000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
+const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 5000, memberSubjectsChunk: 500, lookupChunk: 2000, descNarrowMin: 1000, descScanShare: 0.15, descScanChunk: 50000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
 
 class TooCostly extends Error {
   constructor(message) {

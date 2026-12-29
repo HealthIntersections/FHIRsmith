@@ -922,7 +922,8 @@ class ProfileUtilitiesPart2 {
         M.setEl(base, 'requirements', M.el(e, 'requirements'));
       }
       M.setPrimitives(base, 'alias', M.primitives(e, 'alias'));
-      base.mapping = [...M.items(e, 'mapping')];
+      // copies: the mappings are merged with others later (MappingAssistant), and these belong to the other profile
+      base.mapping = M.items(e, 'mapping').map(mm => M.copy(mm));
     } else if (M.items(source, 'type').length === 1 && M.has(M.firstRep(source, 'type'), 'profile') && !M.primitives(M.firstRep(source, 'type'), 'profile')[0].extension?.some(x => x && x.url === EXT.EXT_PROFILE_ELEMENT)) {
       // todo: should we change down the profile_element if there's one?
       const type = M.workingCode(M.firstRep(source, 'type'));
@@ -1006,7 +1007,7 @@ class ProfileUtilitiesPart2 {
       if (M.has(derived, 'alias')) {
         if (!M.compareDeep(M.primitives(derived, 'alias'), M.primitives(base, 'alias'), false)) {
           for (const s of M.primitives(derived, 'alias')) {
-            if (!M.primitiveValues(base, 'alias').includes(s.value)) {
+            if (!M.listHasValue(M.primitiveValues(base, 'alias'), s.value)) {
               M.addPrimitive(base, 'alias', s);
             }
           }
@@ -1186,7 +1187,7 @@ class ProfileUtilitiesPart2 {
       if (M.has(derived, 'valueAlternatives')) {
         if (!M.compareDeep(M.primitives(derived, 'valueAlternatives'), M.primitives(base, 'valueAlternatives'), false)) {
           for (const s of M.primitives(derived, 'valueAlternatives')) {
-            if (!M.primitiveValues(base, 'valueAlternatives').includes(s.value)) {
+            if (!M.listHasValue(M.primitiveValues(base, 'valueAlternatives'), s.value)) {
               M.addPrimitive(base, 'valueAlternatives', s);
             }
           }
@@ -1306,7 +1307,7 @@ class ProfileUtilitiesPart2 {
       if (M.has(derived, 'isSummary')) {
         if (!M.compareDeep(M.el(derived, 'isSummary'), M.el(base, 'isSummary'), false)) {
           if (M.has(base, 'isSummary') && this.context.getFHIRVersion() !== '1.4.0') { // work around a known issue with some 1.4.0 cosntraints
-            throw new Error(this.context.formatMessage(I18nConstants.ERROR_IN_PROFILE__AT__BASE_ISSUMMARY___DERIVED_ISSUMMARY__, purl, derived.path, String(base.isSummary), String(derived.isSummary)));
+            throw new M.DefinitionException(this.context.formatMessage(I18nConstants.ERROR_IN_PROFILE__AT__BASE_ISSUMMARY___DERIVED_ISSUMMARY__, purl, derived.path, String(base.isSummary), String(derived.isSummary)));
           }
           M.copyEl(derived, 'isSummary', base);
         } else if (trimDifferential) {
@@ -1376,7 +1377,7 @@ class ProfileUtilitiesPart2 {
         }
       }
       for (const id of M.primitives(derived, 'condition')) {
-        if (!M.primitiveValues(base, 'condition').some(c => String(c) === String(id.value))) {
+        if (!M.listHasValue(M.primitiveValues(base, 'condition'), id.value)) {
           M.addPrimitive(base, 'condition', id);
         }
       }
@@ -1687,7 +1688,13 @@ class ProfileUtilitiesPart2 {
     }
   }
 
-  sdConformsToTargets(path, dPath, url, rules, td) {
+  // visited: the profiles looked at already. A profile that is its own base, or imposes itself (directly, or by way of
+  // others), would be followed without end
+  sdConformsToTargets(path, dPath, url, rules, td, visited = new Set()) {
+    if (visited.has(url)) {
+      return false;
+    }
+    visited.add(url);
     if (hasTargetProfile(td, url)) {
       return true;
     }
@@ -1699,11 +1706,11 @@ class ProfileUtilitiesPart2 {
       this.addMessage(vm('InstanceValidator', 'business-rule', path, 'Cannot check whether the target profile ' + url + ' on ' + dPath + ' is valid constraint on the base because it is not known', 'warning'));
       return true;
     } else {
-      if (M.has(sd, 'baseDefinition') && this.sdConformsToTargets(path, dPath, sd.baseDefinition, M.getVersionResolutionRules(), td)) {
+      if (M.has(sd, 'baseDefinition') && this.sdConformsToTargets(path, dPath, sd.baseDefinition, M.getVersionResolutionRules(), td, visited)) {
         return true;
       }
       for (const ext of M.getExtensionsByUrl(sd, EXT.EXT_SD_IMPOSE_PROFILE)) {
-        if (this.sdConformsToTargets(path, dPath, M.extensionString(ext), M.getVersionResolutionRules(), td)) {
+        if (this.sdConformsToTargets(path, dPath, M.extensionString(ext), M.getVersionResolutionRules(), td, visited)) {
           return true;
         }
       }
@@ -1914,7 +1921,7 @@ class ProfileUtilitiesPart2 {
     if (M.existsInList(value, 'SimpleQuantity', 'MoneyQuantity')) {
       return 'Quantity';
     }
-    throw new Error(this.context.formatMessage(I18nConstants.INTERNAL_ERROR___TYPE_NOT_KNOWN_, value));
+    throw new M.DefinitionException(this.context.formatMessage(I18nConstants.INTERNAL_ERROR___TYPE_NOT_KNOWN_, value));
   }
 
   isPrimitive(value) {
@@ -2083,13 +2090,13 @@ class ProfileUtilitiesPart2 {
       }
       const sd = this.findProfile(PUC.sdNs(p), cmp.src);
       if (sd === null) {
-        throw new Error(this.context.formatMessage(I18nConstants.UNABLE_TO_FIND_PROFILE__AT_, p, ed.id));
+        throw new M.DefinitionException(this.context.formatMessage(I18nConstants.UNABLE_TO_FIND_PROFILE__AT_, p, ed.id));
       }
       ccmp = new ElementDefinitionComparer(false, sd, M.items(sd.snapshot, 'element'), p, child.getSelf().path.length, cmp.name, present(sd));
     } else if (M.has(child.getSelf(), 'type') && M.workingCode(childTypes[0]) === 'Reference') {
       for (const t of childTypes) {
         if (M.workingCode(t) !== 'Reference') {
-          throw new Error(this.context.formatMessage(I18nConstants.CANT_HAVE_CHILDREN_ON_AN_ELEMENT_WITH_A_POLYMORPHIC_TYPE__YOU_MUST_SLICE_AND_CONSTRAIN_THE_TYPES_FIRST_SORTELEMENTS_, ed.path, PUC.typeCode(edTypes)));
+          throw new M.DefinitionException(this.context.formatMessage(I18nConstants.CANT_HAVE_CHILDREN_ON_AN_ELEMENT_WITH_A_POLYMORPHIC_TYPE__YOU_MUST_SLICE_AND_CONSTRAIN_THE_TYPES_FIRST_SORTELEMENTS_, ed.path, PUC.typeCode(edTypes)));
         }
       }
       const profile = this.findProfile(PUC.sdNs(M.workingCode(edTypes[0])), cmp.src);
@@ -2097,7 +2104,7 @@ class ProfileUtilitiesPart2 {
     } else if (!M.has(child.getSelf(), 'type') && M.workingCode(edTypes[0]) === 'Reference') {
       for (const t of edTypes) {
         if (M.workingCode(t) !== 'Reference') {
-          throw new Error(this.context.formatMessage(I18nConstants.NOT_HANDLED_YET_SORTELEMENTS_, ed.path, PUC.typeCode(edTypes)));
+          throw new M.DefinitionException(this.context.formatMessage(I18nConstants.NOT_HANDLED_YET_SORTELEMENTS_, ed.path, PUC.typeCode(edTypes)));
         }
       }
       const profile = this.findProfile(PUC.sdNs(M.workingCode(edTypes[0])), cmp.src);
@@ -2914,7 +2921,7 @@ class ElementDefinitionComparer {
         i = 0;
         lc++;
         if (lc > maxRecursionLimit()) {
-          throw new Error('Internal recursion detection: find() loop path recursion > ' + maxRecursionLimit() + ' - check paths are valid (for path ' + path + '/' + op + ')');
+          throw new M.DefinitionException('Internal recursion detection: find() loop path recursion > ' + maxRecursionLimit() + ' - check paths are valid (for path ' + path + '/' + op + ')');
         }
       }
     }
