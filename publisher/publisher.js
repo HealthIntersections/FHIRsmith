@@ -400,6 +400,69 @@ class PublisherModule {
     return this.db.get('SELECT * FROM tasks WHERE status = ? ORDER BY publishing_at ASC LIMIT 1', ['publishing']);
   }
 
+  // How long a task's two runs took, in ms, from the task's status timestamps: the draft build (from the build starting
+  // to it waiting for approval) and the publication (from approval to completion). A run that failed is timed to the
+  // failure, and one still going to now (running: true). null for a run that hasn't happened.
+  // A retry is a new task, so a task's timestamps are all from the one attempt - except failed_at on a task that
+  // then completed (see updateTaskStatus), which is why failed_at only counts while the task is failed
+  taskRunTimes(task, now) {
+    const building = this.taskTime(task.building_at);
+    const waiting = this.taskTime(task.waiting_approval_at);
+    const publishing = this.taskTime(task.publishing_at);
+    const completed = task.status === 'complete' ? this.taskTime(task.completed_at) : null;
+    const failed = task.status === 'failed' ? this.taskTime(task.failed_at) : null;
+
+    const run = (start, end, isRunning) => {
+      if (start === null) {
+        return null;
+      }
+      if (end !== null) {
+        return end >= start ? { ms: end - start, running: false } : null;
+      }
+      return isRunning && now >= start ? { ms: now - start, running: true } : null;
+    };
+
+    return {
+      // a draft build that failed never got to waiting for approval, nor to publishing
+      draft: run(building, waiting !== null ? waiting : (publishing === null ? failed : null), task.status === 'building'),
+      publication: run(publishing, completed !== null ? completed : failed, task.status === 'publishing')
+    };
+  }
+
+  // the task timestamps are CURRENT_TIMESTAMP: UTC, 'YYYY-MM-DD HH:MM:SS'. Returns ms, or null
+  taskTime(value) {
+    if (!value) {
+      return null;
+    }
+    const text = String(value);
+    const ms = Date.parse(text.length === 19 && text.charAt(10) === ' ' ? text.replace(' ', 'T') + 'Z' : text);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  // 45s, 9m 2s, 1h 3m
+  formatRunTime(ms) {
+    const secs = Math.round(ms / 1000);
+    if (secs < 60) {
+      return secs + 's';
+    }
+    if (secs < 3600) {
+      return Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
+    }
+    return Math.floor(secs / 3600) + 'h ' + Math.floor((secs % 3600) / 60) + 'm';
+  }
+
+  // The 'Run times' cell of the tasks table
+  renderRunTimes(task, now) {
+    const times = this.taskRunTimes(task, now);
+    const lines = [];
+    for (const [label, time] of [['Draft', times.draft], ['Publish', times.publication]]) {
+      if (time) {
+        lines.push(label + ': ' + this.formatRunTime(time.ms) + (time.running ? ' (running)' : ''));
+      }
+    }
+    return lines.length > 0 ? lines.join('<br>') : '<span class="text-muted">—</span>';
+  }
+
   async updateTaskStatus(taskId, status, additionalFields = {}) {
     const fields = ['status = ?'];
     const values = [status];
@@ -1688,7 +1751,7 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>ID</th><th>Package</th><th>Version</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>User</th><th>Actions</th></tr></thead>';
+          content += '<thead><tr><th>ID</th><th>Package</th><th>Version</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>Run times</th><th>User</th><th>Actions</th></tr></thead>';
           content += '<tbody>';
 
           for (const task of tasks) {
@@ -1711,6 +1774,7 @@ class PublisherModule {
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
             content += '<td>' + (task.publisher_version ? '<code>' + escape(task.publisher_version) + '</code>' : '<span class="text-muted">—</span>') + '</td>';
             content += '<td>' + new Date(task.queued_at).toLocaleString() + '</td>';
+            content += '<td class="text-nowrap">' + this.renderRunTimes(task, Date.now()) + '</td>';
             content += '<td>' + escape(task.user_name) + '</td>';
             content += '<td class="task-actions">';
             content += '<a href="/publisher/tasks/' + task.id + '/history" class="btn btn-sm btn-outline-secondary me-1">History</a>';

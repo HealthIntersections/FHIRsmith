@@ -197,6 +197,10 @@ function buildLibrarySourcePage(source, filename, endpointPath) {
 }
 
 
+// the most of a resource's codes, in JSON characters, that the JSON and XML tabs show (as well
+// as no more than MAX_RENDERED_CONCEPTS of them): see capResourceCodes
+const MAX_RENDERED_SOURCE_CHARS = 256 * 1024;
+
 /**
  * A copy of a resource with no more than `limit` of its codes - a CodeSystem's concepts, a
  * ValueSet's include and exclude concept lists, its expansion's contains, a ConceptMap's group
@@ -204,10 +208,26 @@ function buildLibrarySourcePage(source, filename, endpointPath) {
  * page with all of ICD-10-CM in it held the event loop for seconds and helped no one. Only
  * what's cut is copied; the resource itself is not changed.
  *
+ * With maxChars, the codes shown also stop once their JSON (each code's own, without the codes
+ * under it) comes to that many characters, at least one code shown: a thousand ICPC-2 concepts,
+ * with their translations and inclusion and exclusion texts, are a 3.4 MB XML page, which held
+ * tx.fhir.org's event loop for 1.2 s and is more than the browser can highlight.
+ *
  * @returns {{resource: Object, shown: number, total: number}}
  */
-function capResourceCodes(resource, limit) {
-  const budget = { left: limit, total: 0 };
+function capResourceCodes(resource, limit, maxChars = Infinity) {
+  const budget = { left: limit, total: 0, chars: maxChars, stopped: false };
+  const sizeOf = (item, child) => {
+    if (maxChars === Infinity) {
+      return 0;
+    }
+    if (child && item && typeof item === 'object' && child in item) {
+      // eslint-disable-next-line no-unused-vars
+      const { [child]: under, ...own } = item;
+      return JSON.stringify(own).length;
+    }
+    return JSON.stringify(item)?.length ?? 0;
+  };
   const count = (list, child) => {
     let n = 0;
     for (const item of list || []) {
@@ -218,9 +238,15 @@ function capResourceCodes(resource, limit) {
   const cut = (list, child) => {
     const out = [];
     for (const item of list) {
-      if (budget.left <= 0) {
+      if (budget.left <= 0 || budget.stopped) {
         break;
       }
+      const size = sizeOf(item, child);
+      if (size > budget.chars && budget.left < limit) {
+        budget.stopped = true;
+        break;
+      }
+      budget.chars -= size;
       budget.left--;
       if (Array.isArray(item?.[child]) && item[child].length > 0) {
         out.push({ ...item, [child]: cut(item[child], child) });
@@ -274,14 +300,15 @@ function capResourceCodes(resource, limit) {
   for (const l of lists) {
     budget.total += count(l.get(resource), l.child);
   }
-  if (budget.total <= limit) {
+  if (budget.total <= limit && maxChars === Infinity) {
     return { resource, shown: budget.total, total: budget.total };
   }
   let copy = resource;
   for (const l of lists) {
     copy = l.set(copy, cut(l.get(resource), l.child));
   }
-  return { resource: copy, shown: limit - budget.left, total: budget.total };
+  const shown = limit - budget.left;
+  return { resource: shown === budget.total ? resource : copy, shown, total: budget.total };
 }
 
 class TxHtmlRenderer {
@@ -2187,7 +2214,7 @@ class TxHtmlRenderer {
   }
 
   async renderResourceJson(json) {
-    const capped = capResourceCodes(json, MAX_RENDERED_CONCEPTS);
+    const capped = capResourceCodes(json, MAX_RENDERED_CONCEPTS, MAX_RENDERED_SOURCE_CHARS);
     let html = "";
     html += `<div class="json-content" style="margin-top: 10px;">`;
     html += this.cappedNote(json, capped, 'json', 'JSON');
@@ -2238,7 +2265,7 @@ class TxHtmlRenderer {
   }
 
   async renderResourceXml(json) {
-    const capped = capResourceCodes(json, MAX_RENDERED_CONCEPTS);
+    const capped = capResourceCodes(json, MAX_RENDERED_CONCEPTS, MAX_RENDERED_SOURCE_CHARS);
     let xml = this.convertResourceToXml(capped.resource);
     let html = "";
     html += `<div class="xml-content" style="margin-top: 10px;">`;

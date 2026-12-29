@@ -13,11 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 
+- publisher: the tasks page has a Run times column: how long the draft build and the publication run each took (to the failure, for a run that failed; so far, for one still running). The wait for approval is in neither
 
 ### Changed
 
-- 
+- tx (HTML): the JSON and XML tabs of a resource page show its codes up to 256 KB of their JSON, as well as up to 1,000 of them, with the whole resource a link away as before: ICPC-2's 744 concepts, with their translations and inclusion and exclusion texts, made a 3.4 MB XML page that held tx.fhir.org's event loop for 1.2 s (now 111 concepts, 0.75 MB)
 
 ### Fixed
 
