@@ -115,7 +115,7 @@ class SnapshotGenerationPreProcessor {
    * @param {Object} diff - the differential (StructureDefinition.differential) to process
    * @param {Object} srcOriginal - the StructureDefinition it belongs to
    */
-  process(diff, srcOriginal) {
+  process(diff, srcOriginal, inside = []) {
     const srcWrapper = this.shallowClone(srcOriginal, diff);
     this.markExtensions(diff, srcWrapper);
     if (M.hasExtension(srcWrapper, M.ExtensionDefinitions.EXT_ADDITIONAL_BASE)) {
@@ -128,8 +128,12 @@ class SnapshotGenerationPreProcessor {
         if (srcWrapper.type !== ab.type) {
           throw new M.FHIRException('Type mismatch');
         }
+        const nested = [...inside, M.versionedUrl(srcOriginal)];
+        if (ab === srcOriginal || nested.includes(M.versionedUrl(ab))) {
+          throw new M.FHIRException("The additional base '" + M.extensionString(ext) + "' is circular: the profile " + M.versionedUrl(ab) + ' is an additional base of itself');
+        }
         const abpp = new SnapshotGenerationPreProcessor(this.utils);
-        abpp.process(M.obj(ab, 'differential'), ab);
+        abpp.process(M.obj(ab, 'differential'), ab, nested);
         abpp.insertMissingSparseElements(M.list(M.obj(ab, 'differential'), 'element'), M.sdTypeName(srcWrapper));
         this.mergeElementsFromAdditionalBase(srcWrapper, ab);
       }
@@ -244,7 +248,7 @@ class SnapshotGenerationPreProcessor {
         if (match === null) {
           match = t;
         } else {
-          throw new Error('Duplicate slice');
+          throw new M.DefinitionException('Duplicate slice');
         }
       }
     }
@@ -258,20 +262,20 @@ class SnapshotGenerationPreProcessor {
     const dn = new DefinitionNavigator(slice, true);
     switch (d.type) {
       case 'exists':
-        throw new Error('Not supported yet');
+        throw new M.DefinitionException('Not supported yet');
       case 'null':
-        throw new Error('Not supported yet');
+        throw new M.DefinitionException('Not supported yet');
       case 'pattern':
-        throw new Error('Not supported yet');
+        throw new M.DefinitionException('Not supported yet');
       case 'position':
-        throw new Error('Not supported yet');
+        throw new M.DefinitionException('Not supported yet');
       case 'profile':
-        throw new Error('Not supported yet');
+        throw new M.DefinitionException('Not supported yet');
       case 'type':
         if (d.path === '$this') {
           return { type: 'code', v: M.holder(dn.getManualType() !== null ? dn.getManualType().code : M.typeSummary(dn.current())) };
         } else {
-          throw new Error('Not supported yet');
+          throw new M.DefinitionException('Not supported yet');
         }
       case 'value': {
         const child = dn.childByName(d.path);
@@ -288,7 +292,7 @@ class SnapshotGenerationPreProcessor {
       }
       // falls through (as the Java does, when the child has neither fixed nor pattern)
       default:
-        throw new Error('Not supported yet');
+        throw new M.DefinitionException('Not supported yet');
     }
   }
 
@@ -512,7 +516,7 @@ class SnapshotGenerationPreProcessor {
 
     // binding
     if (M.has(source, 'binding') && M.has(base, 'binding')) {
-      throw new Error('not done yet');
+      throw new M.DefinitionException('not done yet');
     } else if (M.has(source, 'binding')) {
       merged.binding = M.copy(source.binding);
     } else if (M.has(base, 'binding')) {
@@ -834,6 +838,11 @@ class SnapshotGenerationPreProcessor {
         const parentDepth = charCount(parent.path, '.') + 1;
         const childDepth = charCount(list[i].path, '.') + 1;
         if (childDepth > parentDepth + 1) {
+          if (!(list[i].path || '').startsWith(parent.path + '.')) {
+            // nothing before this element is a parent of it (findParent() ends at the first element, e.g. one for another type).
+            // What's inserted below wouldn't be a parent of it either, so it would be worked on again, without end
+            throw new M.DefinitionException("The path '" + list[i].path + "' in the differential is not under the first element of the differential ('" + parent.path + "')");
+          }
           const basePath = parent.path;
           const baseId = parent.id ?? null;
           for (let index = parentDepth; index >= firstDiff; index--) {

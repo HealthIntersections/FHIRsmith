@@ -2255,9 +2255,7 @@ class TxHtmlRenderer {
 
     return await this.liquid.renderFile('operations-form', {
       vcSystemId,
-      inferSystemId,
-      // inside a <script>: no '<', so no value can close it
-      valueSetsJson: JSON.stringify(json.valueSets || []).replace(/</g, '\\u003c')
+      inferSystemId
     });
   }
 

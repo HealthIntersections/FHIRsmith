@@ -5,6 +5,33 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.6] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- 
+
+### Changed
+
+- tx (sqlite-v2, SNOMED CT): an ECL member filter reads its reference set's rows 5,000 concept ids at a time, not 25,000: one matching most of the ICD-10 map (`^ 447562003 {{ M correlationId = 447561005 }}`) decoded tens of thousands of rows between pauses, holding tx.fhir.org's event loop for 1 s; it now pauses about every 25 ms, and is faster in all (380 ms to 240 ms on the International edition)
+- tx: the operations page (`op.html`) asks the server for the value sets whose url contains what's typed (`op-value-sets`, 50 at most): it carried every value set url, 3.4 MB, and building it held tx.fhir.org's event loop for 1.1 s when a crawler fetched it. The page is now 6.6 KB. The value set urls are read a piece at a time, and kept 5 minutes for the suggestions
+
+### Fixed
+
+- publisher: a publication run's working copies of the IG (the publisher's `ig-builds` and `web-root` folders) are made in `publish-temp` in the task folder, not the system temp folder, and removed once the web folder is pushed. They were never removed, so on a server whose `/tmp` is in memory they accumulated until builds failed with `No space left on device`
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.5] - 2026-12-27
 
 ### Added

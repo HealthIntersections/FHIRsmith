@@ -579,7 +579,7 @@ class ProfilePathProcessor {
   checkAllElementsOK() {
     for (const e of els(this.getResult())) {
       if (M.has(e, 'min') && (e.min === null || e.min === undefined)) {
-        throw new Error(this.profileUtilities.getContext().formatMessage(I18nConstants.NULL_MIN));
+        throw new M.DefinitionException(this.profileUtilities.getContext().formatMessage(I18nConstants.NULL_MIN));
       }
     }
   }
@@ -707,7 +707,7 @@ class ProfilePathProcessor {
             if (cursors.diffCursor === 0) {
               throw new M.DefinitionException("Error: The profile has slicing at the root ('" + currentBase.path + "'), which is illegal");
             } else {
-              throw new Error('This situation is not yet handled (constrain slicing to 1..1 and fix base slice for inline structure - please report issue to grahame@fhir.org along with a test case that reproduces this error (@ ' + currentBasePath + ' | ' + currentBase.path + ')');
+              throw new M.DefinitionException('This situation is not yet handled (constrain slicing to 1..1 and fix base slice for inline structure - please report issue to grahame@fhir.org along with a test case that reproduces this error (@ ' + currentBasePath + ' | ' + currentBase.path + ')');
             }
           } else {
             const dt = pu.getTypeForElement(this.getDifferential(), cursors.diffCursor, this.getProfileName(), diffMatches, outcome, this.getWebUrl(), this.getDerived());
@@ -1896,7 +1896,7 @@ class ProfilePathProcessor {
       if (newBaseLimit === cursors.baseCursor) {
         const cb = els(cursors.base)[cursors.baseCursor];
         if (M.items(cb, 'type').length !== 1) {
-          throw new Error(pu.getContext().formatMessage(I18nConstants.DIFFERENTIAL_WALKS_INTO____BUT_THE_BASE_DOES_NOT_AND_THERE_IS_NOT_A_SINGLE_FIXED_TYPE_THE_TYPE_IS__THIS_IS_NOT_HANDLED_YET, currentBasePath, edToString(diffMatches[0]), M.typeSummary(cb)));
+          throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.DIFFERENTIAL_WALKS_INTO____BUT_THE_BASE_DOES_NOT_AND_THERE_IS_NOT_A_SINGLE_FIXED_TYPE_THE_TYPE_IS__THIS_IS_NOT_HANDLED_YET, currentBasePath, edToString(diffMatches[0]), M.typeSummary(cb)));
         }
         const dt = pu.getProfileForDataType(M.items(cb, 'type')[0], this.getWebUrl(), this.getDerived());
         if (!dt) {

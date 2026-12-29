@@ -1186,8 +1186,12 @@ class PublisherModule {
     await this.ensureLatestSushi(task.id);
 
     // Step 4: Run the IG publisher in go-publish mode
+    // The publisher copies the IG into {temp}/ig-builds and builds it again there (twice, for a milestone), and never
+    // removes the copies. Left to itself that's the system temp folder - on the server a tmpfs, so the copies sit in
+    // memory until it fills. Give it a folder in the task directory, which this process removes once the IG is published
+    const publishTempDir = this.publicationTempDir(taskDir);
     await this.runPublisherGoPublish(task.id, publisherJar, draftDir, website.local_folder,
-        registryDir, historyDir, templatesDir, zipsDir, publishLogFile);
+        registryDir, historyDir, templatesDir, zipsDir, publishTempDir, publishLogFile);
 
     // Step 5: Verify publication succeeded by checking for the log file
     const pubLogName = task.npm_package_id + '#' + task.version + '.log';
@@ -1220,6 +1224,10 @@ class PublisherModule {
     await this.runCommand('git', ['add', '.'], { cwd: website.git_root }, task.id, 'Staging web folder changes');
     await this.runCommand('git', ['commit', '-m', commitMsg], { cwd: website.git_root }, task.id, 'Committing web folder changes');
     await this.pushWithRebase(task, website.git_root, 'web folder');
+
+    // The publication build is on the web site and zipped in the zips directory: the working copies aren't needed.
+    // A publication that fails before this keeps them, to see what went wrong; running it again clears them
+    await this.removePublicationTemp(task.id, publishTempDir);
 
     // From here on the IG is published: it's on the web site. Nothing after this may stop the remaining steps (the
     // registry, the announcement, the release, the website update script), and a failure must not read as 'the
@@ -1382,21 +1390,40 @@ class PublisherModule {
     }
   }
 
-  async runPublisherGoPublish(taskId, publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, logFile) {
-    const { spawn } = require('child_process');
+  // Where the publisher makes its working copies for a publication run (-temp): inside the task directory
+  publicationTempDir(taskDir) {
+    return path.join(taskDir, 'publish-temp');
+  }
 
-    const registryFile = path.join(registryDir, 'fhir-ig-list.json');
+  // Never throws: by the time this runs the IG is published, and a folder left behind only costs disk space
+  async removePublicationTemp(taskId, tempDir) {
+    try {
+      await fs.promises.rm(tempDir, { recursive: true, force: true });
+      await this.logTaskMessage(taskId, 'info', 'Removed the publication working copies in ' + tempDir);
+    } catch (err) {
+      await this.logTaskMessage(taskId, 'warn', 'Could not remove the publication working copies in ' + tempDir +
+          ' (' + err.message + ') - delete the folder by hand');
+    }
+  }
 
-    const args = [
+  goPublishArgs(publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, tempDir) {
+    return [
       '-jar', '-Xmx20000m', publisherJar,
       '-go-publish',
       '-source', sourceDir,
       '-web', webDir,
-      '-registry', registryFile,
+      '-registry', path.join(registryDir, 'fhir-ig-list.json'),
       '-history', historyDir,
       '-templates', templatesDir,
-      '-zips', zipsDir
+      '-zips', zipsDir,
+      '-temp', tempDir
     ];
+  }
+
+  async runPublisherGoPublish(taskId, publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, tempDir, logFile) {
+    const { spawn } = require('child_process');
+
+    const args = this.goPublishArgs(publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, tempDir);
 
     await this.logTaskMessage(taskId, 'info', 'java ' + args.join(' '));
 

@@ -871,6 +871,14 @@ function hasConstraintKey(ed, key) {
   return items(ed, 'constraint').some(c => c.key === key);
 }
 
+/**
+ * whether the list has the value. An entry that has no value (only an id or extensions) is legal, and never matches
+ * (Java ProfileUtilities.listHasValue)
+ */
+function listHasValue(values, value) {
+  return value !== null && value !== undefined && values.some(v => v !== null && v !== undefined && String(v) === String(value));
+}
+
 /** ElementDefinition.hasCondition(id) */
 function hasCondition(ed, id) {
   return primitiveValues(ed, 'condition').includes(id);
@@ -1009,6 +1017,7 @@ module.exports = {
   typeNameList,
   hasConstraintKey,
   hasCondition,
+  listHasValue,
   versionedUrl,
   sdTypeName,
   baseDefinitionNoVersion,

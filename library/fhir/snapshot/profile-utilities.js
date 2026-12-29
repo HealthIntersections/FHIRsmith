@@ -303,6 +303,10 @@ const AllowUnknownProfile = Object.freeze({
 /**
  * These extensions are stripped in inherited profiles (and may be replaced by
  */
+// the most steps a path in a differential can have. Real paths have a handful (the deepest in the core
+// specification and the published implementation guides are nowhere near 20)
+const MAX_DIFFERENTIAL_PATH_DEPTH = 100;
+
 const NON_INHERITED_ED_URLS = Object.freeze([
   'http://hl7.org/fhir/tools/StructureDefinition/binding-definition',
   'http://hl7.org/fhir/tools/StructureDefinition/no-binding',
@@ -523,6 +527,7 @@ class ProfileUtilities {
     this._fpe = fpe;
     this.messages = [];
     this.snapshotStack = [];
+    this.baseStack = []; // the bases without a snapshot whose snapshot is being generated first
     this.pkp = pkp;
     //  private boolean igmode;
     // terminologyServiceOptions: not used (see README, design decision 1)
@@ -838,6 +843,10 @@ class ProfileUtilities {
 
       for (const e of list) {
         if (id === e.id) {
+          if (e === element || (id === element.id && M.has(src, 'url') && M.versionedUrl(src) === M.versionedUrl(profile))) {
+            // the element refers to itself for its content: it has no children, and asking again would never end
+            throw new M.DefinitionException("The contentReference '" + element.contentReference + "' on element '" + element.id + "' refers to the element itself");
+          }
           return this.getChildMap(src, e, true);
         }
       }
@@ -847,7 +856,7 @@ class ProfileUtilities {
       const path = element.path;
       for (let index = elements.indexOf(element) + 1; index < elements.length; index++) {
         const e = elements[index];
-        if (e.path.startsWith(path + '.')) {
+        if (M.has(e, 'path') && M.has(element, 'path') && e.path.startsWith(path + '.')) {
           // We only want direct children, not all descendants
           if (!e.path.substring(path.length + 1).includes('.')) {
             res.push(e);
@@ -910,7 +919,7 @@ class ProfileUtilities {
     const start = this.findElementIndex(elements, element);
     for (let index = start + 1; index < elements.length; index++) {
       const e = elements[index];
-      if (e.path.startsWith(path + '.') || e.path === path) {
+      if (M.has(e, 'path') && (e.path.startsWith(path + '.') || e.path === path)) {
         // We want elements with the same path (until we hit an element that doesn't start with the same path)
         if (e.path === element.path) {
           res.push(e);
@@ -954,7 +963,7 @@ class ProfileUtilities {
     const list = diff ? M.items(profile.differential, 'element') : M.items(profile.snapshot, 'element');
     for (const e of list) {
       if (e === null || e === undefined) {
-        throw new Error(this.context.formatMessage(I18nConstants.ELEMENT__NULL_, profile.url));
+        throw new M.DefinitionException(this.context.formatMessage(I18nConstants.ELEMENT__NULL_, profile.url));
       }
       //      if (e.getId() == null) // this is sort of true, but in some corner cases it's not, and in those cases, we don't care
       //        throw new Error(context.formatMessage(I18nConstants.ELEMENT_ID__NULL__ON_, e.toString(), profile.getUrl()));
@@ -1061,7 +1070,20 @@ class ProfileUtilities {
         throw new M.DefinitionException(this.context.formatMessage(I18nConstants.UNABLE_TO_FIND_BASE__FOR_, base.baseDefinition, base.url));
       }
       this.checkNotGenerating(sdb, 'an extension base');
-      this.generateSnapshot(sdb, base, base.url, ProfileUtilities.hasWebPath(sdb) ? extractBaseUrl(ProfileUtilities.getWebPath(sdb)) : webUrl, base.name);
+      // the bases that have no snapshot are generated here, before this profile is on the snapshot stack. If they
+      // lead back to a base that is already being generated here, that would never end
+      if (this.baseStack.includes(base.url)) {
+        throw new M.DefinitionException(this.context.formatMessage(I18nConstants.CIRCULAR_SNAPSHOT_REFERENCES_DETECTED_CANNOT_GENERATE_SNAPSHOT_STACK__, '[' + this.baseStack.join(', ') + ']'));
+      }
+      this.baseStack.push(base.url);
+      try {
+        this.generateSnapshot(sdb, base, base.url, ProfileUtilities.hasWebPath(sdb) ? extractBaseUrl(ProfileUtilities.getWebPath(sdb)) : webUrl, base.name);
+      } finally {
+        const bidx = this.baseStack.indexOf(base.url);
+        if (bidx >= 0) {
+          this.baseStack.splice(bidx, 1);
+        }
+      }
     }
     if (M.hasExtension(base, M.ExtensionDefinitions.EXT_TYPE_PARAMETER)) {
       this.checkTypeParameters(base, derived);
@@ -1145,7 +1167,8 @@ class ProfileUtilities {
                 if (this.walksInto(M.items(diff, 'element'), e)) {
                   if (M.items(e, 'type').length > 1) {
                     throw new M.DefinitionException('Unsupported scenario: specialization walks into multiple types at ' + e.id);
-                  } else {
+                  } else if (M.has(outcome, 'type')) {
+                    // (not getTypeFirstRep() when there is no type: it would add an empty type to the snapshot)
                     this.addInheritedElementsForSpecialization(derived.snapshot, outcome, M.workingCode(M.firstRep(outcome, 'type')), outcome.path, url, webUrl);
                   }
                 }
@@ -1172,7 +1195,7 @@ class ProfileUtilities {
           }
         }
         if (derived.kind !== 'logical' && M.items(M.firstRep(derived.snapshot, 'element'), 'type').length > 0) {
-          throw new Error(this.context.formatMessage(I18nConstants.TYPE_ON_FIRST_SNAPSHOT_ELEMENT_FOR__IN__FROM_, M.firstRep(derived.snapshot, 'element').path, derived.url, base.url));
+          throw new M.DefinitionException(this.context.formatMessage(I18nConstants.TYPE_ON_FIRST_SNAPSHOT_ELEMENT_FOR__IN__FROM_, M.firstRep(derived.snapshot, 'element').path, derived.url, base.url));
         }
         mappingDetails.update();
 
@@ -1441,7 +1464,7 @@ class ProfileUtilities {
         }
       }
       if (ed.path.includes('.') && !ed.path.startsWith(tn + '.')) {
-        throw new Error('The element ' + ed.id + " in the profile '" + M.versionedUrl(derived) + " doesn't have the right path (should start with " + tn + '.');
+        throw new M.DefinitionException('The element ' + ed.id + " in the profile '" + M.versionedUrl(derived) + " doesn't have the right path (should start with " + tn + '.');
       }
       if (M.has(ed, 'sliceName') && !slices.has(ed.path)) {
         const msg = 'The element ' + ed.id + ' launches straight into slicing without the slicing being set up properly first';
@@ -1617,7 +1640,7 @@ class ProfileUtilities {
 
   copyInheritedExtensions(base, derived, webUrl) {
     for (const ext of M.items(base, 'extension')) {
-      if (!NON_INHERITED_ED_URLS.includes(ext.url)) {
+      if (M.has(ext, 'url') && !NON_INHERITED_ED_URLS.includes(ext.url)) { // an extension with no url is an error in the base; it's not inherited
         const action = this.getExtensionAction(ext.url);
         if (action !== 'ignore') {
           const exists = M.hasExtension(derived, ext.url);
@@ -1666,7 +1689,7 @@ class ProfileUtilities {
         } else {
           M.list(focus, 'constraint').push(...M.items(ed, 'constraint'));
           for (const ext of M.items(ed, 'extension')) {
-            if (!NON_INHERITED_ED_URLS.includes(ext.url) && !M.hasExtension(focus, ext.url)) {
+            if (M.has(ext, 'url') && !NON_INHERITED_ED_URLS.includes(ext.url) && !M.hasExtension(focus, ext.url)) {
               M.list(focus, 'extension').push(ProfileUtilities.markExtensionSource(M.copy(ext), false, sd));
             }
           }
@@ -1695,7 +1718,7 @@ class ProfileUtilities {
         if (this.wantFixDifferentialFirstElementType && this.typeMatchesAncestor(M.items(first, 'type'), M.el(derived, 'baseDefinition'), derived)) {
           delete first.type;
         } else if (derived.kind !== 'logical') {
-          throw new Error(this.context.formatMessage(I18nConstants.TYPE_ON_FIRST_DIFFERENTIAL_ELEMENT));
+          throw new M.DefinitionException(this.context.formatMessage(I18nConstants.TYPE_ON_FIRST_DIFFERENTIAL_ELEMENT));
         }
       }
     }
@@ -1771,7 +1794,7 @@ class ProfileUtilities {
       for (const ed of children) {
         const name = this.tail(ed.path);
         if (names.has(name)) {
-          throw new Error('huh?');
+          throw new M.DefinitionException('Error: the element ' + element.path + ' in ' + derived.url + ' has more than one child named ' + name);
         } else {
           names.add(name);
         }
@@ -1780,7 +1803,7 @@ class ProfileUtilities {
             if (mandated === null) {
               mandated = name;
             } else {
-              throw new Error('Error: there are two mandatory elements in ' + derived.url + ' when there can only be one: ' + mandated + ' and ' + name);
+              throw new M.DefinitionException('Error: there are two mandatory elements in ' + derived.url + ' when there can only be one: ' + mandated + ' and ' + name);
             }
           }
         }
@@ -1875,6 +1898,11 @@ class ProfileUtilities {
         // Element names SHOULD not contain non-ASCII characters
         // Element names SHALL NOT exceed 64 characters in length
         const pl = javaSplit(p, '.');
+        if (pl.length > MAX_DIFFERENTIAL_PATH_DEPTH) {
+          // not a rule of FHIR, but the snapshot generator works through a path by recursion (a level for each step through a
+          // content reference or a type), and a path with thousands of steps ends in a stack overflow
+          throw new M.FHIRException(this.context.formatMessage(I18nConstants.ILLEGAL_PATH__IN_DIFFERENTIAL_IN__TOO_DEEP, p.substring(0, Math.min(p.length, 200)) + '...', url, MAX_DIFFERENTIAL_PATH_DEPTH));
+        }
         for (const pp of pl) {
           if (pp.length < 1) {
             throw new M.FHIRException(this.context.formatMessage(I18nConstants.ILLEGAL_PATH__IN_DIFFERENTIAL_IN__NAME_PORTION_MISING_, p, url));
@@ -2023,7 +2051,7 @@ class ProfileUtilities {
     const types = M.items(outcome, 'type');
     if (types.length === 0) {
       if (M.has(outcome, 'contentReference')) {
-        throw new Error(this.context.formatMessage(I18nConstants.UNABLE_TO_RESOLVE_CONTENT_REFERENCE_IN_THIS_CONTEXT, outcome.contentReference, outcome.id, outcome.path));
+        throw new M.DefinitionException(this.context.formatMessage(I18nConstants.UNABLE_TO_RESOLVE_CONTENT_REFERENCE_IN_THIS_CONTEXT, outcome.contentReference, outcome.id, outcome.path));
       } else {
         throw new M.DefinitionException(this.context.formatMessage(I18nConstants._HAS_NO_CHILDREN__AND_NO_TYPES_IN_PROFILE_, diffMatches[0].path, M.items(differential, 'element')[diffCursor].path, profileName));
       }
@@ -2055,7 +2083,9 @@ class ProfileUtilities {
   /** Java isMatchingType(StructureDefinition sd, List<TypeRefComponent> types, String inner) */
   isMatchingType(sd, types, inner) {
     let tsd = sd;
-    while (tsd !== null && tsd !== undefined) {
+    const visited = new Set(); // the bases can form a circle
+    while (tsd !== null && tsd !== undefined && !visited.has(M.versionedUrl(tsd))) {
+      visited.add(M.versionedUrl(tsd));
       for (const tr of types) {
         if (tsd.url.startsWith('http://hl7.org/fhir/StructureDefinition') && tsd.type === tr.code) {
           return true;
@@ -2484,7 +2514,7 @@ class ProfileUtilities {
       setPrim(res, 'requirements', usage.requirements);
     }
     for (const c of M.primitiveValues(usage, 'alias')) {
-      if (!M.primitiveValues(res, 'alias').includes(c)) {
+      if (!M.listHasValue(M.primitiveValues(res, 'alias'), c)) {
         M.addPrimitive(res, 'alias', c);
       }
     }

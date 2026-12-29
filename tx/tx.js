@@ -76,7 +76,7 @@ const {ValueSetXML} = require("./xml/valueset-xml");
 const {ConceptMapXML} = require("./xml/conceptmap-xml");
 const {TxHtmlRenderer} = require("./tx-html");
 const {Renderer} = require("./library/renderer");
-const {OperationsWorker} = require("./workers/operations");
+const {OperationsWorker, valueSetSuggestions} = require("./workers/operations");
 const {CompareWorker} = require("./workers/compare");
 const {codeSystemFromR5} = require("./xversion/xv-codesystem");
 const {operationOutcomeFromR5} = require("./xversion/xv-operationoutcome");
@@ -2157,6 +2157,18 @@ class TXModule {
       try {
         let worker = new OperationsWorker(req.txOpContext, this.log, req.txProvider, this.languages, this.i18n);
         await worker.handle(req, res);
+      } finally {
+        this.countRequest(endpointPath, '$op', Date.now() - start, req);
+      }
+    });
+
+    // the operations page's value set suggestions, as the user types: the urls containing q
+    router.get('/op-value-sets', async (req, res) => {
+      const start = Date.now();
+      try {
+        res.json(await valueSetSuggestions(req.txProvider, req.query.q));
+      } catch (e) {
+        res.status(500).json({ error: e.message });
       } finally {
         this.countRequest(endpointPath, '$op', Date.now() - start, req);
       }

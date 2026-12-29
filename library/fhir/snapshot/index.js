@@ -22,6 +22,33 @@ const XV = require('./xver-extension-manager');
 
 install(ProfileUtilities);
 
+// The most profiles without a snapshot that can be based on each other. Real chains of profiles have a handful of
+// steps (and most of those have a snapshot already); each step here is some levels of recursion
+const MAX_BASES_WITHOUT_SNAPSHOT = 100;
+
+/**
+ * Java SnapshotGenerator.checkBasesWithoutSnapshot. A base that has no snapshot gets one when it's fetched, inside
+ * the generation of the snapshot of the profile that is based on it. So a profile that is based on itself - directly,
+ * or by way of other profiles - would never get there, and nor would a very long chain of profiles without snapshots.
+ * This follows the bases without generating anything (fetchResourceRaw), and reports a circle or a chain that is too long
+ */
+function checkBasesWithoutSnapshot(context, p) {
+  const seen = [];
+  const urls = [];
+  let sd = p;
+  do {
+    if (seen.includes(sd)) {
+      throw new M.DefinitionException(context.formatMessage(I18nConstants.CIRCULAR_SNAPSHOT_REFERENCES_DETECTED_CANNOT_GENERATE_SNAPSHOT_STACK__, '[' + urls.join(', ') + ']'));
+    }
+    seen.push(sd);
+    urls.push(M.versionedUrl(sd));
+    if (seen.length > MAX_BASES_WITHOUT_SNAPSHOT) {
+      throw new M.DefinitionException(context.formatMessage(I18nConstants.SNAPSHOT_BASE_CHAIN_TOO_LONG, M.versionedUrl(p), MAX_BASES_WITHOUT_SNAPSHOT));
+    }
+    sd = M.has(sd, 'baseDefinition') ? context.fetchResourceRaw('StructureDefinition', sd.baseDefinition, M.getVersionResolutionRules()) : null;
+  } while (sd && !M.has(sd, 'snapshot'));
+}
+
 /**
  * The function a StructureDefinitionContext generates snapshots with (its snapshotGenerator
  * option): Java's ContextUtilities.generateSnapshot. The StructureDefinition it is given isn't
@@ -47,6 +74,7 @@ function snapshotGenerator(options = {}) {
     if (!p.baseDefinition) {
       throw new M.DefinitionException(context.formatMessage(I18nConstants.PROFILE___HAS_NO_BASE_AND_NO_SNAPSHOT, p.name, p.url));
     }
+    checkBasesWithoutSnapshot(context, p);
     const sd = context.fetchResource('StructureDefinition', p.baseDefinition);
     if (!sd) {
       throw new M.DefinitionException(context.formatMessage(I18nConstants.PROFILE___BASE__COULD_NOT_BE_RESOLVED, p.name, p.url, p.baseDefinition));
