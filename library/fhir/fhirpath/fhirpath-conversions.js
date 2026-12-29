@@ -715,7 +715,10 @@ const methods = {
       return okPrecision ? [decimalOf(dec(base.primitiveValue()))] : [];
     } else if (t === 'date' || t === 'dateTime') {
       const f = high ? DateTimeUtil.highBoundaryForDate : DateTimeUtil.lowBoundaryForDate;
-      return [Element.system('DateTime', new DateTimeType(f(base.primitiveValue(), precision == null ? (t === 'date' ? 10 : 17) : precision)))];
+      // A boundary to the hour or the minute can't be made into a dateTime directly (FHIR has no dateTime that stops
+      // at the hour or the minute), so anything with a time is made the way a constant in an expression is
+      const value = f(base.primitiveValue(), precision == null ? (t === 'date' ? 8 : 17) : precision);
+      return [value.includes('T') ? this.processDateConstant(context, value, exp) : Element.system('DateTime', new DateTimeType(value))];
     } else if (t === 'time') {
       const f = high ? DateTimeUtil.highBoundaryForTime : DateTimeUtil.lowBoundaryForTime;
       return [Element.system('Time', new TimeType(f(base.primitiveValue(), precision == null ? 9 : precision)))];
