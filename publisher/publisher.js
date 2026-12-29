@@ -448,10 +448,34 @@ class PublisherModule {
 
   // The task tables' cells that both tables (the home page's and the tasks page's) show the same way
 
-  // the package id, in the page's font and free to wrap (it has no spaces, so anywhere), with the task's id
+  // package#version, in the page's font, on one line. The task's id isn't shown: beside a package it reads as a version
   renderPackageCell(task) {
-    return '<td style="overflow-wrap: anywhere;">' + escape(task.npm_package_id) +
-        ' <span class="text-muted small">#' + escape(String(task.id)) + '</span></td>';
+    return '<td class="text-nowrap">' + escape(task.npm_package_id + '#' + task.version) + '</td>';
+  }
+
+  // The login name of the user who queued the task, cut at an @ (an email address as a login is long, and the part
+  // before the @ is enough to know who). Tasks record who queued them as 'Name (login)' (see label()); a task from
+  // before that has the old users table's login. '' if neither is known
+  taskLogin(task) {
+    let login = '';
+    const label = task.created_by_label ? String(task.created_by_label).trim() : '';
+    const open = label.lastIndexOf('(');
+    if (open >= 0 && label.endsWith(')')) {
+      login = label.substring(open + 1, label.length - 1).trim();
+    } else {
+      login = String(task.user_login || label || task.user_name || '').trim();
+    }
+    const at = login.indexOf('@');
+    return at > 0 ? login.substring(0, at) : login;
+  }
+
+  // the short login; the whole of what's recorded (the name and full login) is the tooltip
+  renderUserCell(task) {
+    const login = this.taskLogin(task);
+    if (!login) {
+      return '<td><span class="text-muted">—</span></td>';
+    }
+    return '<td class="text-nowrap" title="' + escape(String(task.user_name || login)) + '">' + escape(login) + '</td>';
   }
 
   // the day it was queued, dd-mm-yy in the server's time zone; the full date and time is the tooltip
@@ -1653,17 +1677,16 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>Package</th><th>Version</th><th>Status</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th></tr></thead>';
+          content += '<thead><tr><th>Package</th><th>Status</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th></tr></thead>';
           content += '<tbody>';
 
           tasks.forEach(task => {
             content += '<tr>';
             content += this.renderPackageCell(task);
-            content += '<td>' + escape(task.version) + '</td>';
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
             content += this.renderQueuedCell(task);
             content += this.renderRunTimeCells(task, Date.now());
-            content += '<td>' + escape(task.user_name) + '</td>';
+            content += this.renderUserCell(task);
             content += '</tr>';
           });
 
@@ -1762,7 +1785,7 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>Package</th><th>Version</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th><th>Actions</th></tr></thead>';
+          content += '<thead><tr><th>Package</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th><th>Actions</th></tr></thead>';
           content += '<tbody>';
 
           for (const task of tasks) {
@@ -1779,13 +1802,12 @@ class PublisherModule {
 
             content += '<tr>';
             content += this.renderPackageCell(task);
-            content += '<td>' + escape(task.version) + '</td>';
             content += '<td>' + escape(task.website_name) + '</td>';
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
             content += '<td>' + (task.publisher_version ? '<code>' + escape(task.publisher_version) + '</code>' : '<span class="text-muted">—</span>') + '</td>';
             content += this.renderQueuedCell(task);
             content += this.renderRunTimeCells(task, Date.now());
-            content += '<td>' + escape(task.user_name) + '</td>';
+            content += this.renderUserCell(task);
             content += '<td class="task-actions">';
             content += '<a href="/publisher/tasks/' + task.id + '/history" class="btn btn-sm btn-outline-secondary me-1">History</a>';
 
@@ -2566,7 +2588,7 @@ class PublisherModule {
 
   // Helper methods
   async getTasks(limit = null) {
-    let sql = 'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL ORDER BY t.queued_at DESC';
+    let sql = 'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, u.login as user_login, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL ORDER BY t.queued_at DESC';
 
     if (limit) {
       sql += ' LIMIT ' + limit;

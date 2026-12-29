@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- publisher: the task tables (the publisher home page and the tasks page) have Draft and Publish columns: how long the draft build and the publication run each took, as mm:ss (to the failure, for a run that failed; so far, for one still running). The wait for approval is in neither. The package id is no longer in a fixed font and can wrap, with the task id after it in place of the ID column, and Queued is the date alone (dd-mm-yy; the time is the tooltip)
+- publisher: the task tables (the publisher home page and the tasks page) have Draft and Publish columns: how long the draft build and the publication run each took, as mm:ss (to the failure, for a run that failed; so far, for one still running). The wait for approval is in neither. The Package column is `package#version` in the page's font (the ID and Version columns are gone), Queued is the date alone (dd-mm-yy; the time is the tooltip), and User is the login name, cut at an `@` (the name and whole login are the tooltip)
 
 ### Changed
 

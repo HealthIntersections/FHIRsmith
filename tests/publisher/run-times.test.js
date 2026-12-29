@@ -92,11 +92,32 @@ describe('publisher task run times', () => {
     expect(html).toBe('<td class="text-nowrap">01:30…</td><td class="text-nowrap"><span class="text-muted">—</span></td>');
   });
 
-  test('the package cell is plain text that can wrap, and carries the task id', () => {
-    const html = mod.renderPackageCell({ id: 196, npm_package_id: 'hl7.terminology' });
-    expect(html).toBe('<td style="overflow-wrap: anywhere;">hl7.terminology <span class="text-muted small">#196</span></td>');
-    expect(html).not.toContain('<code>');
-    expect(mod.renderPackageCell({ id: 1, npm_package_id: '<b>x</b>' })).toContain('&lt;b&gt;x&lt;/b&gt;');
+  test('the package cell is package#version in plain text on one line, without the task id', () => {
+    const html = mod.renderPackageCell({ id: 197, npm_package_id: 'hl7.terminology', version: '7.6.0' });
+    expect(html).toBe('<td class="text-nowrap">hl7.terminology#7.6.0</td>');
+    expect(html).not.toContain('197');
+    expect(mod.renderPackageCell({ id: 1, npm_package_id: '<b>x</b>', version: '"1"' })).toBe('<td class="text-nowrap">&lt;b&gt;x&lt;/b&gt;#&quot;1&quot;</td>');
+  });
+
+  test('the user is the login name, cut at an @', () => {
+    expect(mod.taskLogin({ created_by_label: 'Marc Duteau (marc)' })).toBe('marc');
+    expect(mod.taskLogin({ created_by_label: 'Grahame Grieve (grahameg@gmail.com)' })).toBe('grahameg');
+    // a name with brackets of its own: the login is the last pair
+    expect(mod.taskLogin({ created_by_label: 'Pat (Patricia) Smith (pat@example.org)' })).toBe('pat');
+    // tasks from before the label was recorded: the old users table
+    expect(mod.taskLogin({ created_by_label: null, user_login: 'old@example.org', user_name: 'Old User' })).toBe('old');
+    expect(mod.taskLogin({ created_by_label: null, user_name: 'Old User' })).toBe('Old User');
+    // a label that isn't Name (login) is shown as it is, and an @ at the start isn't cut to nothing
+    expect(mod.taskLogin({ created_by_label: 'someone' })).toBe('someone');
+    expect(mod.taskLogin({ created_by_label: 'X (@handle)' })).toBe('@handle');
+    expect(mod.taskLogin({})).toBe('');
+  });
+
+  test('the user cell shows the short login, with what was recorded as the tooltip', () => {
+    const html = mod.renderUserCell({ created_by_label: 'Grahame Grieve (grahameg@gmail.com)', user_name: 'Grahame Grieve (grahameg@gmail.com)' });
+    expect(html).toBe('<td class="text-nowrap" title="Grahame Grieve (grahameg@gmail.com)">grahameg</td>');
+    expect(mod.renderUserCell({ created_by_label: '<i>N</i> (<b>l</b>)', user_name: '<i>N</i> (<b>l</b>)' })).not.toContain('<b>');
+    expect(mod.renderUserCell({})).toContain('—');
   });
 
   test('queued is the day, dd-mm-yy, with the full time as the tooltip', () => {
