@@ -764,6 +764,7 @@ function parseXmlTestCases(xmlContent) {
     cdataPositionChar: '\\c',
     localeRange: '',
     processEntities: true,
+    htmlEntities: true, // numeric character references too, as the essence parser does
     stopNodes: ['*.pre', '*.script'],
     alwaysCreateTextNode: false
   };

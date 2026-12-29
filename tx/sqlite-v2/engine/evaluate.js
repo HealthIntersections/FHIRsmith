@@ -87,6 +87,8 @@ function* spanG(trace, label, kind, system, g) {
 }
 
 const FREE = new Set(['listed', 'all', 'active', 'inactive', 'leaf', 'empty', 'ids', 'set']);
+// the values of a 'sets' node loaded at a time
+const SETS_CHUNK = 500;
 
 class Unsupported extends Error {
   constructor(reason, detail) {
@@ -119,6 +121,7 @@ function label(node) {
   if (node.label) return node.label;
   switch (node.t) {
     case 'set': return ['', 'all', 'active', 'leaf', 'descendants', 'prop', 'hasProp', 'refset'][node.kind] + (node.pid ? ' p' + node.pid : '') + (node.kind > 3 ? ' ' + node.value : '');
+    case 'sets': return 'prop p' + node.pid + ' (' + node.values.length + ' values)';
     case 'ids': return node.ids.length + ' codes';
     case 'member': return node.label || 'member filter';
     case 'and': case 'or': return node.t + '(' + node.items.length + ')';
@@ -177,6 +180,7 @@ class Evaluator {
     const walk = (n) => {
       if (!n || typeof n !== 'object') return;
       if (n.t === 'layer' || n.t === 'xlate') return;
+      if (n.t === 'sets') return; // loaded a piece at a time as it is evaluated
       if (n.t === 'set') {
         const k = n.kind + ':' + n.pid + ':' + (n.vk || 0);
         if (!want.has(k)) want.set(k, { kind: n.kind, pid: n.pid, vk: n.vk || 0, values: new Set() });
@@ -242,6 +246,19 @@ class Evaluator {
       case 'leaf': return S.leaf(st, this.local);
       case 'ids': return new RoaringBitmap32(node.ids);
       case 'set': return S.getSet(node.kind, node.pid, node.value, st, this.local, node.vk || 0);
+      case 'sets': {
+        // one property's sets for many values (compile.js litSets), SETS_CHUNK at a time with a pause between
+        let parts = [];
+        for (let i = 0; i < node.values.length; i += SETS_CHUNK) {
+          if (i) yield;
+          if (this.budget) this.budget.check('property values');
+          for (const b of S.loadSets(node.kind, node.pid, node.values.slice(i, i + SETS_CHUNK), st, this.local, node.vk || 0).values()) {
+            if (b && b.size) parts.push(b);
+          }
+          if (parts.length > SETS_CHUNK) parts = [RoaringBitmap32.orMany(parts)];
+        }
+        return parts.length === 1 ? parts[0] : RoaringBitmap32.orMany(parts);
+      }
       case 'self': {
         const r = (yield* this.matG(node.of)).clone();
         r.add(node.id);

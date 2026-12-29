@@ -100,6 +100,9 @@ describe('UCUM complexity limits', () => {
     expect(ucum.validate(null)).not.toBeNull();
     expect(ucum.validate('{abc')).toContain('unterminated annotation');
     expect(ucum.validate('{aé}')).toContain('non-ascii');
+    expect(ucum.validate('{a b}')).toContain("can't contain a space");
+    expect(ucum.validate('{a\tb}')).toContain('control characters');
+    expect(ucum.validate('{a\u007fb}')).toContain('non-ascii');
     expect(ucum.validate('{a}')).toBeNull();
     expect(ucum.validate('m{a}')).toBeNull();
   });

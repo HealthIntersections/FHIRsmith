@@ -3710,15 +3710,74 @@ class ValueSetExpander {
     if (!contains.property) {
       contains.property = [];
     }
-    let pdv = repeatable
-      ? contains.property.find(t2 => t2.code == code && t2[valueName] === value)
-      : contains.property.find(t2 => t2.code == code);
+    // found through an index of the entry's properties: a linear find for each value made a
+    // concept with 100,000 values (LOINC Part LP432695-7's links, with property=*) quadratic -
+    // 21-30 s blocks on tx.fhir.org (2026-12). The same answers as the find: the first property
+    // with the code (and, repeatable, that value, ===)
+    const idx = this.#propertyIndex(contains);
+    const key = String(code);
+    let pdv;
+    if (repeatable) {
+      pdv = Number.isNaN(value) ? undefined : this.#valuesOf(contains, idx, key, valueName).get(value);
+    } else {
+      pdv = idx.first.get(key);
+    }
     if (!pdv) {
       pdv = {};
       contains.property.push(pdv);
+      idx.count++;
       pdv.code = code;
+      if (!idx.first.has(key)) idx.first.set(key, pdv);
+    } else if (pdv[valueName] !== value) {
+      // a value changed: what the code's values are is read again when next wanted
+      idx.values.delete(key);
     }
     pdv[valueName] = value;
+    const vals = idx.values.get(key);
+    if (vals) {
+      let m = vals.get(valueName);
+      if (!m) vals.set(valueName, m = new Map());
+      if (!Number.isNaN(value) && !m.has(value)) m.set(value, pdv);
+    }
+  }
+
+  // contains -> { count, first: code -> its first property, values: code -> valueName -> value -> first property }
+  #propertyIndexes = new WeakMap();
+
+  /** the index of an entry's properties (made again if the list changed some other way) */
+  #propertyIndex(contains) {
+    let idx = this.#propertyIndexes.get(contains);
+    if (!idx || idx.count !== contains.property.length) {
+      idx = { count: contains.property.length, first: new Map(), values: new Map() };
+      for (const pd of contains.property) {
+        const k = String(pd.code);
+        if (!idx.first.has(k)) idx.first.set(k, pd);
+      }
+      this.#propertyIndexes.set(contains, idx);
+    }
+    return idx;
+  }
+
+  /** value -> the first property with the code and that value (valueName), read from the list once */
+  #valuesOf(contains, idx, key, valueName) {
+    let vals = idx.values.get(key);
+    if (!vals) {
+      vals = new Map();
+      for (const pd of contains.property) {
+        if (String(pd.code) !== key) continue;
+        for (const vn of Object.keys(pd)) {
+          if (vn === 'code') continue;
+          let m = vals.get(vn);
+          if (!m) vals.set(vn, m = new Map());
+          const v = pd[vn];
+          if (!Number.isNaN(v) && !m.has(v)) m.set(v, pd);
+        }
+      }
+      idx.values.set(key, vals);
+    }
+    let m = vals.get(valueName);
+    if (!m) vals.set(valueName, m = new Map());
+    return m;
   }
 
   /**
