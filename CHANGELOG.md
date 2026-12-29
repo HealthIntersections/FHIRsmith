@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- publisher: the tasks page has a Run times column: how long the draft build and the publication run each took (to the failure, for a run that failed; so far, for one still running). The wait for approval is in neither
+- publisher: the task tables (the publisher home page and the tasks page) have Draft and Publish columns: how long the draft build and the publication run each took, as mm:ss (to the failure, for a run that failed; so far, for one still running). The wait for approval is in neither. The package id is no longer in a fixed font and can wrap, with the task id after it in place of the ID column, and Queued is the date alone (dd-mm-yy; the time is the tooltip)
 
 ### Changed
 

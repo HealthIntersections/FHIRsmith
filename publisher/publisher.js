@@ -439,28 +439,39 @@ class PublisherModule {
     return Number.isNaN(ms) ? null : ms;
   }
 
-  // 45s, 9m 2s, 1h 3m
+  // mm:ss, with no hours: a run of an hour and a quarter is 75:00
   formatRunTime(ms) {
     const secs = Math.round(ms / 1000);
-    if (secs < 60) {
-      return secs + 's';
-    }
-    if (secs < 3600) {
-      return Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
-    }
-    return Math.floor(secs / 3600) + 'h ' + Math.floor((secs % 3600) / 60) + 'm';
+    const two = n => (n < 10 ? '0' : '') + n;
+    return two(Math.floor(secs / 60)) + ':' + two(secs % 60);
   }
 
-  // The 'Run times' cell of the tasks table
-  renderRunTimes(task, now) {
-    const times = this.taskRunTimes(task, now);
-    const lines = [];
-    for (const [label, time] of [['Draft', times.draft], ['Publish', times.publication]]) {
-      if (time) {
-        lines.push(label + ': ' + this.formatRunTime(time.ms) + (time.running ? ' (running)' : ''));
-      }
+  // The task tables' cells that both tables (the home page's and the tasks page's) show the same way
+
+  // the package id, in the page's font and free to wrap (it has no spaces, so anywhere), with the task's id
+  renderPackageCell(task) {
+    return '<td style="overflow-wrap: anywhere;">' + escape(task.npm_package_id) +
+        ' <span class="text-muted small">#' + escape(String(task.id)) + '</span></td>';
+  }
+
+  // the day it was queued, dd-mm-yy in the server's time zone; the full date and time is the tooltip
+  renderQueuedCell(task) {
+    const ms = this.taskTime(task.queued_at);
+    if (ms === null) {
+      return '<td><span class="text-muted">—</span></td>';
     }
-    return lines.length > 0 ? lines.join('<br>') : '<span class="text-muted">—</span>';
+    const d = new Date(ms);
+    const two = n => (n < 10 ? '0' : '') + n;
+    const day = two(d.getDate()) + '-' + two(d.getMonth() + 1) + '-' + two(d.getFullYear() % 100);
+    return '<td class="text-nowrap" title="' + escape(d.toLocaleString()) + '">' + day + '</td>';
+  }
+
+  // two cells, the draft build and the publication run: mm:ss, with … after a run that is still going
+  renderRunTimeCells(task, now) {
+    const times = this.taskRunTimes(task, now);
+    const cell = time => '<td class="text-nowrap">' +
+        (time ? this.formatRunTime(time.ms) + (time.running ? '…' : '') : '<span class="text-muted">—</span>') + '</td>';
+    return cell(times.draft) + cell(times.publication);
   }
 
   async updateTaskStatus(taskId, status, additionalFields = {}) {
@@ -1642,16 +1653,16 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>ID</th><th>Package</th><th>Version</th><th>Status</th><th>Queued</th><th>User</th></tr></thead>';
+          content += '<thead><tr><th>Package</th><th>Version</th><th>Status</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th></tr></thead>';
           content += '<tbody>';
 
           tasks.forEach(task => {
             content += '<tr>';
-            content += '<td><strong>#' + task.id + '</strong></td>';
-            content += '<td>' + escape(task.npm_package_id) + '</td>';
+            content += this.renderPackageCell(task);
             content += '<td>' + escape(task.version) + '</td>';
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
-            content += '<td>' + new Date(task.queued_at).toLocaleString() + '</td>';
+            content += this.renderQueuedCell(task);
+            content += this.renderRunTimeCells(task, Date.now());
             content += '<td>' + escape(task.user_name) + '</td>';
             content += '</tr>';
           });
@@ -1751,7 +1762,7 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>ID</th><th>Package</th><th>Version</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>Run times</th><th>User</th><th>Actions</th></tr></thead>';
+          content += '<thead><tr><th>Package</th><th>Version</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th><th>Actions</th></tr></thead>';
           content += '<tbody>';
 
           for (const task of tasks) {
@@ -1767,14 +1778,13 @@ class PublisherModule {
             );
 
             content += '<tr>';
-            content += '<td><strong>#' + task.id + '</strong></td>';
-            content += '<td><code>' + escape(task.npm_package_id) + '</code></td>';
+            content += this.renderPackageCell(task);
             content += '<td>' + escape(task.version) + '</td>';
             content += '<td>' + escape(task.website_name) + '</td>';
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
             content += '<td>' + (task.publisher_version ? '<code>' + escape(task.publisher_version) + '</code>' : '<span class="text-muted">—</span>') + '</td>';
-            content += '<td>' + new Date(task.queued_at).toLocaleString() + '</td>';
-            content += '<td class="text-nowrap">' + this.renderRunTimes(task, Date.now()) + '</td>';
+            content += this.renderQueuedCell(task);
+            content += this.renderRunTimeCells(task, Date.now());
             content += '<td>' + escape(task.user_name) + '</td>';
             content += '<td class="task-actions">';
             content += '<a href="/publisher/tasks/' + task.id + '/history" class="btn btn-sm btn-outline-secondary me-1">History</a>';
