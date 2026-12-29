@@ -52,6 +52,34 @@ describe('SNOMED CT ECL description filters and compound ECL', () => {
     expect((await v2('<< 309413008 OR << 159033005'))[0]).toBe('309413008');
   });
 
+  // tx.fhir.org, 2026-12: the history index read SAME AS 50,000 concepts at a time; its inactive
+  // concepts cluster, so one piece was 517 ms on the International edition
+  test('the history index is built a piece at a time (settings.memberRangeChunk concepts), the same index', () => {
+    const { settings } = require('../../tx/sqlite-v2/settings');
+    const S = engine.store;
+    const saved = settings.memberRangeChunk;
+    const build = (chunk) => {
+      settings.memberRangeChunk = chunk;
+      // REPLACED BY (the test edition has no SAME AS)
+      const g = S._historyIndexBuildG(S.idOf('900000000000526001'));
+      let pieces = 0;
+      let r = g.next();
+      while (!r.done) { pieces++; r = g.next(); }
+      return { pieces, index: r.value };
+    };
+    try {
+      const whole = build(1000000);
+      const small = build(100);
+      expect(small.pieces).toBeGreaterThan(whole.pieces + 10);
+      expect(Array.from(small.index.keys)).toEqual(Array.from(whole.index.keys));
+      expect(Array.from(small.index.starts)).toEqual(Array.from(whole.index.starts));
+      expect(Array.from(small.index.sources)).toEqual(Array.from(whole.index.sources));
+      expect(whole.index.keys.length).toBeGreaterThan(0);
+    } finally {
+      settings.memberRangeChunk = saved;
+    }
+  });
+
   test('{{ + HISTORY-* }} preserves focus-first ordering before added inactive concepts', async () => {
     for (const e of [
       '<< 404684003 {{ + HISTORY-MIN }}',

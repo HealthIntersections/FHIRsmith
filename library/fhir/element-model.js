@@ -96,11 +96,21 @@ const CHILD_MAPS = new WeakMap();
  * The definitions of an element's children in a StructureDefinition's snapshot (as
  * ProfileUtilities.getChildMap): the elements one level below it, not slices. For an element with
  * a contentReference, those of the element it refers to.
+ * @param {Set} [followed] - for the function's own use
  */
-function getChildMap(structures, sd, ed) {
+function getChildMap(structures, sd, ed, followed = new Set()) {
   if (ed.contentReference) {
     const target = resolveContentReference(structures, sd, ed);
-    return getChildMap(structures, target.sd, target.ed);
+    // followed: the elements whose contentReference has been followed to get here. One that refers to itself, or
+    // to one that leads back to it, has no children, and asking again would never end
+    if (target.ed === ed || followed.has(ed) || followed.has(target.ed)) {
+      throw new Error(`The contentReference '${ed.contentReference}' on element '${ed.id || ed.path}' leads back to the element itself`);
+    }
+    followed.add(ed);
+    return getChildMap(structures, target.sd, target.ed, followed);
+  }
+  if (typeof ed.path !== 'string') {
+    return []; // an element with no path is broken, and has no children
   }
   let bySd = CHILD_MAPS.get(sd);
   if (!bySd) {
@@ -110,7 +120,7 @@ function getChildMap(structures, sd, ed) {
   let list = bySd.get(ed.path);
   if (!list) {
     const prefix = ed.path + '.';
-    list = snapshotElements(sd).filter(e => e.path.startsWith(prefix) && !e.path.substring(prefix.length).includes('.') && !e.sliceName);
+    list = snapshotElements(sd).filter(e => typeof e.path === 'string' && e.path.startsWith(prefix) && !e.path.substring(prefix.length).includes('.') && !e.sliceName);
     bySd.set(ed.path, list);
   }
   return list;

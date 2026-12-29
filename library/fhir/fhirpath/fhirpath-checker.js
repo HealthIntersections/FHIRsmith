@@ -1392,6 +1392,7 @@ class FHIRPathEngine {
       let lFocus = focus;
       let changed = false;
       do {
+        paramTypes.length = 0; // the types of this round: evaluateParameters() adds to the list
         this.evaluateParameters(context, lFocus, exp, elementDependencies, paramTypes, true);
         changed = false;
         if (!base.contains(paramTypes[0])) {

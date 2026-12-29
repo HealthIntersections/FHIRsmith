@@ -810,7 +810,8 @@ class ProfileUtilities {
 
   // ---- child maps and lists --------------------------------------------------------------------
 
-  getChildMap(profile, element, chaseTypes, type = null) {
+  // followed: the elements whose contentReference has been followed to get here (Java's private overload)
+  getChildMap(profile, element, chaseTypes, type = null, followed = new Set()) {
     const cacheKey = 'cm.' + M.versionedUrl(profile) + '#' + (M.has(element, 'id') ? element.id : element.path) + '.' + chaseTypes;
     if (this.childMapCache.has(cacheKey)) {
       return this.childMapCache.get(cacheKey);
@@ -819,7 +820,9 @@ class ProfileUtilities {
     let res = [];
     const elements = M.items(profile.snapshot, 'element');
     const iOffs = elements.indexOf(element) + 1;
-    const walksIntoElement = elements.length > iOffs && elements[iOffs].path.startsWith(element.path);
+    // an element with no path (or one that follows it) is broken, and has no children here: see the check on the paths below
+    const nextPath = elements.length > iOffs && M.has(elements[iOffs], 'path') ? elements[iOffs].path : null;
+    const walksIntoElement = nextPath !== null && M.has(element, 'path') && nextPath.startsWith(element.path);
     if (element.contentReference !== null && element.contentReference !== undefined && !walksIntoElement) {
       let list = null;
       let id = null;
@@ -847,7 +850,12 @@ class ProfileUtilities {
             // the element refers to itself for its content: it has no children, and asking again would never end
             throw new M.DefinitionException("The contentReference '" + element.contentReference + "' on element '" + element.id + "' refers to the element itself");
           }
-          return this.getChildMap(src, e, true);
+          if (followed.has(element) || followed.has(e)) {
+            // ... and so would elements that refer to each other (a to b, and b to a)
+            throw new M.DefinitionException("The contentReference '" + element.contentReference + "' on element '" + element.id + "' leads back to an element that refers to it");
+          }
+          followed.add(element);
+          return this.getChildMap(src, e, true, null, followed);
         }
       }
       throw new M.DefinitionException(this.context.formatMessage(I18nConstants.UNABLE_TO_RESOLVE_NAME_REFERENCE__AT_PATH_, element.contentReference, element.path));
