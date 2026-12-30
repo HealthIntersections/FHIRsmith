@@ -1155,7 +1155,7 @@ const methods = {
         }
       } else if (hasType(b, 'time')) {
         times++;
-        v = timeKey(v);
+        v = timeKey(b);
         if (v == null) {
           return null;
         }
@@ -1446,36 +1446,34 @@ function compareTimeElements(l, r) {
   return left.getSecond() < right.getSecond() ? -1 : left.getSecond() > right.getSecond() ? 1 : 0;
 }
 
-const TIME_TEXT = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
-
 /**
  * Times compared by precision: true, false, or null when one stops at minutes and the other goes
- * on. Seconds are compared exactly, as decimals. Text that isn't a time is compared as text
+ * on. The seconds are compared as decimals, not as the float getSecond() gives
  */
 function timesEqual(l, r) {
-  const lv = l.primitiveValue();
-  const rv = r.primitiveValue();
-  if (lv == null || rv == null || !TIME_TEXT.test(lv) || !TIME_TEXT.test(rv)) {
-    return sameString(lv, rv);
+  const left = asTime(l);
+  const right = asTime(r);
+  if (!left.hasValue() || !right.hasValue()) {
+    return left.hasValue() === right.hasValue();
   }
-  if (lv.substring(0, 5) !== rv.substring(0, 5)) {
+  if (left.getValue().substring(0, 5) !== right.getValue().substring(0, 5)) {
     return false;
   }
-  const ls = lv.substring(6);
-  const rs = rv.substring(6);
-  if (ls === '' || rs === '') {
-    return ls === rs ? true : null;
+  const leftMinute = left.getPrecision() === TemporalPrecision.MINUTE;
+  if (leftMinute || right.getPrecision() === TemporalPrecision.MINUTE) {
+    return leftMinute && right.getPrecision() === TemporalPrecision.MINUTE ? true : null;
   }
-  return decEqual(ls, rs);
+  return decEqual(left.getValue().substring(6), right.getValue().substring(6));
 }
 
 /** A key that two times with seconds share exactly when timesEqual() is true, or null */
-function timeKey(v) {
-  if (!TIME_TEXT.test(v) || v.length < 8) {
+function timeKey(item) {
+  const time = asTime(item);
+  if (time.getPrecision() !== TemporalPrecision.SECOND && time.getPrecision() !== TemporalPrecision.MILLI) {
     return null;
   }
-  const seconds = canonicalNumber(v.substring(6));
-  return seconds == null ? null : v.substring(0, 6) + seconds;
+  const seconds = canonicalNumber(time.getValue().substring(6));
+  return seconds == null ? null : time.getValue().substring(0, 6) + seconds;
 }
 
 function install(FHIRPathEngine) {
