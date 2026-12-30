@@ -1109,6 +1109,8 @@ const methods = {
       return false;
     } else if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right));
+    } else if (hasType(left, 'time') && hasType(right, 'time')) {
+      return timesEqual(left, right);
     } else if (hasType(left, 'decimal') || hasType(right, 'decimal')) {
       return decEqual(left.primitiveValue(), right.primitiveValue());
     } else if (left.isPrimitive() && right.isPrimitive()) {
@@ -1125,7 +1127,8 @@ const methods = {
    * (and never empty): a decimal's key is its number written canonically (1e2, 100.0 and 100 are
    * all 100), and the collection has to go pair by pair if it has a decimal and any other item whose
    * text isn't already its canonical number (e.g. the string '1.0', which equals the decimal 1 but
-   * not the string '1'), or a decimal too big to compare as a number.
+   * not the string '1'), or a decimal too big to compare as a number. A time's key has its seconds
+   * written canonically; times to the minute, or with other types, go pair by pair.
    * (FHIRsmith uses it for union, intersect(), exclude(), subsetOf() and supersetOf() too: they
    * are pairwise doEquals() in Java)
    * @param {Element[]} focus
@@ -1134,6 +1137,7 @@ const methods = {
   equalityKeys(focus) {
     const keys = new Array(focus.length);
     let hasDecimal = false;
+    let times = 0;
     for (let i = 0; i < focus.length; i++) {
       const b = focus[i];
       if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES)) {
@@ -1149,8 +1153,17 @@ const methods = {
         if (v == null) {
           return null;
         }
+      } else if (hasType(b, 'time')) {
+        times++;
+        v = timeKey(b);
+        if (v == null) {
+          return null;
+        }
       }
       keys[i] = v;
+    }
+    if (times > 0 && times < focus.length) {
+      return null;
     }
     if (hasDecimal) {
       for (let i = 0; i < focus.length; i++) {
@@ -1243,7 +1256,10 @@ const methods = {
     if (hasType(left, ...NUMBER_TYPES) && hasType(right, ...NUMBER_TYPES)) {
       return equivalentNumber(left.primitiveValue(), right.primitiveValue());
     }
-    if (hasType(left, ...DATE_TYPES, 'time') && hasType(right, ...DATE_TYPES, 'time')) {
+    if (hasType(left, 'time') && hasType(right, 'time')) {
+      return timesEqual(left, right) === true;
+    }
+    if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right)) === true;
     }
     if (hasType(left, ...FHIR_TYPES_STRING) && hasType(right, ...FHIR_TYPES_STRING)) {
@@ -1428,6 +1444,36 @@ function compareTimeElements(l, r) {
     return null;
   }
   return left.getSecond() < right.getSecond() ? -1 : left.getSecond() > right.getSecond() ? 1 : 0;
+}
+
+/**
+ * Times compared by precision: true, false, or null when one stops at minutes and the other goes
+ * on. The seconds are compared as decimals, not as the float getSecond() gives
+ */
+function timesEqual(l, r) {
+  const left = asTime(l);
+  const right = asTime(r);
+  if (!left.hasValue() || !right.hasValue()) {
+    return left.hasValue() === right.hasValue();
+  }
+  if (left.getValue().substring(0, 5) !== right.getValue().substring(0, 5)) {
+    return false;
+  }
+  const leftMinute = left.getPrecision() === TemporalPrecision.MINUTE;
+  if (leftMinute || right.getPrecision() === TemporalPrecision.MINUTE) {
+    return leftMinute && right.getPrecision() === TemporalPrecision.MINUTE ? true : null;
+  }
+  return decEqual(left.getValue().substring(6), right.getValue().substring(6));
+}
+
+/** A key that two times with seconds share exactly when timesEqual() is true, or null */
+function timeKey(item) {
+  const time = asTime(item);
+  if (time.getPrecision() !== TemporalPrecision.SECOND && time.getPrecision() !== TemporalPrecision.MILLI) {
+    return null;
+  }
+  const seconds = canonicalNumber(time.getValue().substring(6));
+  return seconds == null ? null : time.getValue().substring(0, 6) + seconds;
 }
 
 function install(FHIRPathEngine) {
