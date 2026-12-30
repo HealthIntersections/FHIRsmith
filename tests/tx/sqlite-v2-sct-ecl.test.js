@@ -52,6 +52,34 @@ describe('SNOMED CT ECL description filters and compound ECL', () => {
     expect((await v2('<< 309413008 OR << 159033005'))[0]).toBe('309413008');
   });
 
+  // tx.fhir.org, 2026-12: the history index read SAME AS 50,000 concepts at a time; its inactive
+  // concepts cluster, so one piece was 517 ms on the International edition
+  test('the history index is built a piece at a time (settings.memberRangeChunk concepts), the same index', () => {
+    const { settings } = require('../../tx/sqlite-v2/settings');
+    const S = engine.store;
+    const saved = settings.memberRangeChunk;
+    const build = (chunk) => {
+      settings.memberRangeChunk = chunk;
+      // REPLACED BY (the test edition has no SAME AS)
+      const g = S._historyIndexBuildG(S.idOf('900000000000526001'));
+      let pieces = 0;
+      let r = g.next();
+      while (!r.done) { pieces++; r = g.next(); }
+      return { pieces, index: r.value };
+    };
+    try {
+      const whole = build(1000000);
+      const small = build(100);
+      expect(small.pieces).toBeGreaterThan(whole.pieces + 10);
+      expect(Array.from(small.index.keys)).toEqual(Array.from(whole.index.keys));
+      expect(Array.from(small.index.starts)).toEqual(Array.from(whole.index.starts));
+      expect(Array.from(small.index.sources)).toEqual(Array.from(whole.index.sources));
+      expect(whole.index.keys.length).toBeGreaterThan(0);
+    } finally {
+      settings.memberRangeChunk = saved;
+    }
+  });
+
   test('{{ + HISTORY-* }} preserves focus-first ordering before added inactive concepts', async () => {
     for (const e of [
       '<< 404684003 {{ + HISTORY-MIN }}',
@@ -93,8 +121,10 @@ describe('description filters: the full-text pre-selection', () => {
     expect(termFtsQuery(term(wildTermMatcher('*ab*cde*')))).toBe('("cde")');
     expect(termFtsQuery(term(wildTermMatcher('*ab*')))).toBeNull();
     expect(termFtsQuery(term(wildTermMatcher('*heart*'), wildTermMatcher('*a*')))).toBeNull();
-    // nor a piece whose lower case isn't one to one
-    expect(termFtsQuery(term(wildTermMatcher('*straße*')))).toBeNull();
+    // a character whose lower case isn't one to one splits a piece into its runs of 3+ characters
+    expect(termFtsQuery(term(wildTermMatcher('*straße*')))).toBe('("stra")');
+    expect(termFtsQuery(term(wildTermMatcher('*aßb*')))).toBeNull();
+    expect(termFtsQuery(term(wildTermMatcher('erythrocytes >= 500/µL')))).toBe('("erythrocytes >= 500/")');
     expect(termFtsQuery(term(wildTermMatcher('ménière*')))).toBe('("ménière")');
     // nor a != , nor another field
     expect(termFtsQuery({ ...term(wildTermMatcher('*heart*')), neg: true })).toBeNull();
@@ -204,6 +234,23 @@ describe('description filters: the description scan', () => {
     }
   });
 
+  // tx.fhir.org, 2026-12: one full-text query ORing 18 terms held the event loop for 1 s
+  test('the full-text pre-selection: a query a term, with a pause between', async () => {
+    const saved = { ...settings };
+    const fts = jest.spyOn(engine.store, 'ftsDesignationConcepts');
+    try {
+      settings.descNarrowMin = Infinity;
+      const whole = (await v2('<< 138875005 {{ term = ("fracture" "pain" "disorder of") }}')).sort();
+      settings.descNarrowMin = 0;
+      fts.mockClear();
+      expect((await v2('<< 138875005 {{ term = ("fracture" "pain" "disorder of") }}')).sort()).toEqual(whole);
+      expect(fts.mock.calls.map((c) => c[0])).toEqual(['("fracture")', '("pain")', '("disorder")']);
+    } finally {
+      Object.assign(settings, saved);
+      fts.mockRestore();
+    }
+  });
+
   test('text that isn\'t ASCII is found, as the test finds it', async () => {
     const saved = { ...settings };
     try {
@@ -246,6 +293,121 @@ describe('SNOMED CT ECL member filters read only the rows they need', () => {
     ]) {
       expect([text, (await v2(text)).sort()]).toEqual([text, want]);
     }
+  });
+
+  // tx.fhir.org, 2026-12: ^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }}, a range of
+  // ICD-10 codes, read and decoded the whole map for each term of an expression (1.6 s each)
+  test('a string column < (<=, >, >=) "...": the rows in range, in SQL, when SQL orders the value as the filter does', async () => {
+    const S = engine.store;
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    const texts = [
+      [`^ ${R} {{ M mapTarget >= "S36", mapTarget < "S37" }}`, ['262797004', '262798009']],
+      [`^ ${R} {{ M mapTarget >= "Y" }}`, ['262797004']],
+      [`^ ${R} {{ M mapTarget > "S36.115", mapTarget < "S36.2" }}`, ['262798009']],
+      [`^ ${R} {{ M mapTarget <= "S36.115" }}`, ['262797004']],
+      [`^ ${R} {{ M mapTarget < "A" }}`, []],
+      [`^ ${R} {{ M mapGroup = #1, mapTarget >= "S36.116" }}`, ['262798009']],
+      [`(^ ${R} {{ M mapTarget >= "S36", mapTarget < "S36.116" }}) OR (^ ${R} {{ M mapTarget >= "Y92", mapTarget < "Y93" }})`, ['262797004']],
+      // not in SQL: lower case, '_' (the filter orders them otherwise)
+      [`^ ${R} {{ M mapTarget >= "s36" }}`, null],
+      [`^ ${R} {{ M mapTarget >= "S36_" }}`, null]
+    ];
+    try {
+      for (const [text, want] of texts) {
+        reads.mockClear();
+        const got = (await v2(text)).sort();
+        if (want) expect([text, got]).toEqual([text, want]);
+        const ranges = reads.mock.calls.flatMap((c) => (c[2] && c[2].fieldRanges) || []);
+        if (want) expect(ranges.length).toBeGreaterThan(0);
+        else expect(ranges).toEqual([]);
+      }
+    } finally {
+      reads.mockRestore();
+    }
+    // the same answers with every row read and tested
+    const original = S.refsetMemberRows.bind(S);
+    const all = jest.spyOn(S, 'refsetMemberRows').mockImplementation((rid, subject, opts = {}) => {
+      const rest = { ...opts };
+      delete rest.fieldRanges;
+      return original(rid, subject, rest);
+    });
+    try {
+      for (const [text, want] of texts) {
+        if (want) expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+      }
+    } finally {
+      all.mockRestore();
+    }
+  });
+
+  // tx.fhir.org, 2026-12: ^ 447562003 {{ M mapGroup = #2 }}, {{ M mapCategoryId = 447639009 }},
+  // {{ M correlationId != 447561005 }} read and decoded the whole ICD-10 map, 1-4.4 s each
+  test('numbers, concepts (when few) and target != ...: the rows chosen in SQL, as the filters would', async () => {
+    const S = engine.store;
+    const texts = [
+      [`^ ${R} {{ M mapGroup = #2 }}`, ['262797004'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup > #1 }}`, ['262797004'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup != #2 }}`, ['262797004', '262798009'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup >= #2, mapPriority <= #1 }}`, ['262797004'], 'fieldNumbers'],
+      [`^ ${R} {{ M mapGroup < #1 }}`, [], 'fieldNumbers'],
+      [`^ ${R} {{ M mapCategoryId = 447637006 }}`, ['262797004', '262798009'], 'fieldNodes'],
+      [`^ ${R} {{ M mapCategoryId != 447637006 }}`, [], 'fieldNodes'],
+      [`^ ${R} {{ M correlationId != 447561005 }}`, [], 'targetNotIn'],
+      [`^ ${R} {{ M correlationId != 447637006 }}`, ['262797004', '262798009'], 'targetNotIn'],
+      [`262797004 AND ^ ${R} {{ M mapGroup = #2, mapCategoryId = 447637006 }}`, ['262797004'], 'fieldNumbers']
+    ];
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    try {
+      for (const [text, want, opt] of texts) {
+        reads.mockClear();
+        expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+        expect([text, reads.mock.calls.some((c) => c[2] && c[2][opt])]).toEqual([text, true]);
+      }
+    } finally {
+      reads.mockRestore();
+    }
+    // the same answers with every row read and tested
+    const original = S.refsetMemberRows.bind(S);
+    const all = jest.spyOn(S, 'refsetMemberRows').mockImplementation((rid, subject, opts = {}) => {
+      const rest = { ...opts };
+      delete rest.fieldNumbers;
+      delete rest.fieldNodes;
+      delete rest.targetNotIn;
+      return original(rid, subject, rest);
+    });
+    try {
+      for (const [text, want] of texts) expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+    } finally {
+      all.mockRestore();
+    }
+  });
+
+  test('numbers and concepts in SQL: a value of another kind (text) is left to the filter', () => {
+    const S = engine.store;
+    const rid = S.idOf(R);
+    const group = S.refsetFieldIndex(rid, 'mapGroup');
+    const category = S.refsetFieldIndex(rid, 'mapCategoryId');
+    const n = (opts) => S.refsetMemberRows(rid, null, { raw: true, ...opts }).length;
+    expect(n({ fieldNumbers: [{ index: group.index, op: '=', value: 2 }] })).toBe(1);
+    expect(n({ fieldNumbers: [{ index: group.index, op: '>=', value: 1 }] })).toBe(3);
+    const cat = S.idOf('447637006');
+    expect(n({ fieldNodes: [{ index: category.index, op: '=', ids: [cat] }] })).toBe(3);
+    expect(n({ fieldNodes: [{ index: category.index, op: '!=', ids: [cat] }] })).toBe(0);
+    // a column holding text: every row comes back, for the filter (the rule column)
+    const rule = S.refsetFieldIndex(rid, 'mapRule');
+    expect(n({ fieldNumbers: [{ index: rule.index, op: '=', value: 2 }] })).toBe(3);
+    expect(n({ fieldNodes: [{ index: rule.index, op: '=', ids: [cat] }] })).toBe(3);
+  });
+
+  test('a range on a string column: the store returns every row SQL can\'t order, for the filter to decide', () => {
+    const S = engine.store;
+    const rid = S.idOf(R);
+    const col = S.refsetFieldIndex(rid, 'mapTarget');
+    const concepts = (ranges) => [...new Set(S.refsetMemberRows(rid, null, { raw: true, fieldRanges: ranges }).map((r) => S.codeOf ? S.codeOf(r.concept_id) : r.concept_id))].sort();
+    // S36.116 (262798009) and Y92.9 (262797004); S36.115 (262797004) is not in range
+    expect(concepts([{ index: col.index, op: '>=', value: 'S36.116' }]).length).toBe(2);
+    expect(S.refsetMemberRows(rid, null, { raw: true, fieldRanges: [{ index: col.index, op: '>=', value: 'S36.116' }] }).length).toBe(2);
+    expect(concepts([{ index: col.index, op: '<', value: 'A' }])).toEqual([]);
   });
 
   test('X AND ^ R {{ M ... }}: the rows about X alone; a string column = "...": the rows with it, in SQL', async () => {
@@ -439,17 +601,22 @@ describe('SNOMED CT ECL the engine hands to main\'s ECL (sct-main-ecl.js)', () =
       '(< 404684003 : { [1..2] 363698007 = << 123037004 OR 116676008 = * }) OR (^ 1000901000003102 {{ M mapTarget = "S36.115" }})',
       '(^ 1000901000003102 {{ M mapGroup = #2, mapTarget = "Y92.9" }}) : { [0..1] 363698007 = * }'
     ];
+    // (only the part of an expression the engine can't evaluate is handed to main's ECL, so the
+    // member filters outside that part are the engine's: each expression is also evaluated by
+    // main's ECL as a whole, here, which is where its member filters run - and the answers agree)
+    const { evaluateEcl } = require('../../tx/sqlite-v2/sct-main-ecl');
+    const main = async (text) => engine.store.codesOf((await evaluateEcl(engine.store, text, op)).toArray()).map(String).sort();
     for (const text of positiveCases) {
       const want = await v2(text);
       expect([text, want.length > 0]).toEqual([text, true]);
-      expect(engine.store._mainEcl && engine.store._mainEcl.has(text)).toBe(true);
+      expect([text, await main(text)]).toEqual([text, [...want].sort()]);
     }
     expect(await v2('(^ 1000901000003102 {{ M mapGroup = #2, mapTarget = "Y92.9" }}) : { [0..1] 363698007 = * }')).toEqual(['262797004']);
 
     // Empty-result case matching Seed 7 shape
     const emptyCase = '(^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) : { [1..2] 363698007 != * OR 116676008 != (^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) }, { 363698007 = 1000901000003102 }';
     expect(await v2(emptyCase)).toEqual([]);
-    expect(engine.store._mainEcl && engine.store._mainEcl.has(emptyCase)).toBe(true);
+    expect(await main(emptyCase)).toEqual([]);
   });
 
   test('a request stopped while main\'s ECL evaluates (out of time, the client gone): 422 too-costly, and not kept for the next request', async () => {

@@ -9061,7 +9061,7 @@ describe('default-valueset-version', () => {
 });
 
 describe('supplement-url', () => {
-  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system - but it is found in published packages, so servers process the request as usual, and warn about the supplement whenever they look up the code system it has the url of. The supplement's version is not a version of the code system: a value set that asks for it can't be expanded or validated against, and the valid versions named are only those of the code system
+  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system. So that nothing takes the supplement for the code system, a request that uses the code system is refused, with an error that names the supplement, whatever version of the code system it asks for, and whether or not it asks for the supplement
 
   it("supplement-url-expand-v2" + 'R5', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v2"}, "5.0");
@@ -9093,6 +9093,14 @@ describe('supplement-url', () => {
 
   it("supplement-url-expand-v1-use-supplement" + 'R4', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v1-use-supplement"}, "4.0");
+  });
+
+  it("supplement-url-validate-v1" + 'R5', async () => {
+    await runTest({"suite":"supplement-url","test":"supplement-url-validate-v1"}, "5.0");
+  });
+
+  it("supplement-url-validate-v1" + 'R4', async () => {
+    await runTest({"suite":"supplement-url","test":"supplement-url-validate-v1"}, "4.0");
   });
 
 });
@@ -12629,6 +12637,14 @@ describe('sct-ecl', () => {
     await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-descriptions"}, "4.0");
   });
 
+  it("snomed-expand-ecl-memberOf-description-refset" + 'R5', async () => {
+    await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-description-refset"}, "5.0");
+  });
+
+  it("snomed-expand-ecl-memberOf-description-refset" + 'R4', async () => {
+    await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-description-refset"}, "4.0");
+  });
+
   it("snomed-expand-ecl-memberOf-field-selection" + 'R5', async () => {
     await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-field-selection"}, "5.0");
   });
@@ -13888,6 +13904,42 @@ describe('UCUM', () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-canonical-bad"}, "4.0");
   });
 
+  it("expand-ucum-canonical-unit" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"expand-ucum-canonical-unit"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-good" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-good"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-good" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-good"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-self" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-self"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-self" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-self"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-canonical" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-canonical"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-canonical" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-canonical"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-bad" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-bad"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-bad" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-bad"}, "4.0");
+  });
+
   it("validate-all-canonical-good" + 'R5', async () => {
     await runTest({"suite":"UCUM","test":"validate-all-canonical-good"}, "5.0");
   });
@@ -13950,6 +14002,54 @@ describe('UCUM', () => {
 
   it("validate-ucum-all-annotated-bracket" + 'R4', async () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-all-annotated-bracket"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-space" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-space-in-term" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space-in-term"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space-in-term" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space-in-term"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-nested" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-nested"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-nested" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-nested"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-unclosed" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-unclosed"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-unclosed" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-unclosed"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-chars" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-chars"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-chars" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-chars"}, "4.0");
+  });
+
+  it("validate-ucum-all-annotation-underscore" + 'R5', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-underscore"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-underscore" + 'R4', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-underscore"}, "4.0");
   });
 
   it("ucum-subsumes-equivalent" + 'R5', async () => {
@@ -23176,7 +23276,7 @@ describe('default-valueset-version', () => {
 });
 
 describe('supplement-url', () => {
-  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system - but it is found in published packages, so servers process the request as usual, and warn about the supplement whenever they look up the code system it has the url of. The supplement's version is not a version of the code system: a value set that asks for it can't be expanded or validated against, and the valid versions named are only those of the code system
+  // A supplement with the same url as the code system it supplements, and a version of its own. This is not valid - a supplement needs a canonical url of its own, and with the code system's url, url|version claims to be a version of the code system. So that nothing takes the supplement for the code system, a request that uses the code system is refused, with an error that names the supplement, whatever version of the code system it asks for, and whether or not it asks for the supplement
 
   it("supplement-url-expand-v2" + 'R5-cached', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v2"}, "5.0");
@@ -23192,6 +23292,10 @@ describe('supplement-url', () => {
 
   it("supplement-url-expand-v1-use-supplement" + 'R5-cached', async () => {
     await runTest({"suite":"supplement-url","test":"supplement-url-expand-v1-use-supplement"}, "5.0");
+  });
+
+  it("supplement-url-validate-v1" + 'R5-cached', async () => {
+    await runTest({"suite":"supplement-url","test":"supplement-url-validate-v1"}, "5.0");
   });
 
 });
@@ -24976,6 +25080,10 @@ describe('sct-ecl', () => {
     await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-descriptions"}, "5.0");
   });
 
+  it("snomed-expand-ecl-memberOf-description-refset" + 'R5-cached', async () => {
+    await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-description-refset"}, "5.0");
+  });
+
   it("snomed-expand-ecl-memberOf-field-selection" + 'R5-cached', async () => {
     await runTest({"suite":"sct-ecl","test":"snomed-expand-ecl-memberOf-field-selection"}, "5.0");
   });
@@ -25619,6 +25727,26 @@ describe('UCUM', () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-canonical-bad"}, "5.0");
   });
 
+  it("expand-ucum-canonical-unit" + 'R4-cached', async () => {
+    await runTest({"suite":"UCUM","test":"expand-ucum-canonical-unit"}, "4.0");
+  });
+
+  it("validate-ucum-canonical-unit-good" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-good"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-self" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-self"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-canonical" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-canonical"}, "5.0");
+  });
+
+  it("validate-ucum-canonical-unit-bad" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-canonical-unit-bad"}, "5.0");
+  });
+
   it("validate-all-canonical-good" + 'R5-cached', async () => {
     await runTest({"suite":"UCUM","test":"validate-all-canonical-good"}, "5.0");
   });
@@ -25649,6 +25777,30 @@ describe('UCUM', () => {
 
   it("validate-ucum-all-annotated-bracket" + 'R5-cached', async () => {
     await runTest({"suite":"UCUM","test":"validate-ucum-all-annotated-bracket"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-space-in-term" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-space-in-term"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-nested" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-nested"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-unclosed" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-unclosed"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-chars" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-chars"}, "5.0");
+  });
+
+  it("validate-ucum-all-annotation-underscore" + 'R5-cached', async () => {
+    await runTest({"suite":"UCUM","test":"validate-ucum-all-annotation-underscore"}, "5.0");
   });
 
   it("ucum-subsumes-equivalent" + 'R5-cached', async () => {

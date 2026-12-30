@@ -17,6 +17,10 @@
  * (and the same for r6). For each case, the conversion must be what converted/X.json says,
  * converting it back must be what returned/X.json says, and that must be the source.
  *
+ * A case named cleanup-[name].json has something in its source that the convertors are meant to
+ * drop (an empty entry in a list of codes, say: "purpose" : [null, "benefits"]), so it can't come
+ * back as it started: for those the last check isn't made, as in the Java test.
+ *
  * Every case in the folder's manifest.json is run. The cases are found by
  * tests/helpers/fhir-test-cases.js (a fhir-test-cases clone, or an archive downloaded into test-cache). RoundTrip40_NTest in core checks the manifest is current.
  */
@@ -30,6 +34,8 @@ const { conversionModels, canonicalJson } = require('./convertor-test-support');
 
 const VERSIONS = ['r4', 'r6'];
 const KINDS = ['resource', 'converted', 'returned'];
+// the prefix of the cases whose source is not expected to come back from the round trip unchanged
+const CLEANUP_PREFIX = 'cleanup-';
 
 // the cases (file names) of a version
 function cases(manifest, version) {
@@ -70,7 +76,9 @@ describe('R4 <-> R6 round trips (fhir-test-cases conversion/roundtrip40_N)', () 
       const returned = convertor.convertResourceToR4(again(converted));
       expect(canonicalJson(converted)).toEqual(canonicalJson(read('r4', 'converted', name)));
       expect(canonicalJson(returned)).toEqual(canonicalJson(read('r4', 'returned', name)));
-      expect(canonicalJson(returned)).toEqual(canonicalJson(src));
+      if (!name.startsWith(CLEANUP_PREFIX)) {
+        expect(canonicalJson(returned)).toEqual(canonicalJson(src));
+      }
     });
   });
 
@@ -81,7 +89,9 @@ describe('R4 <-> R6 round trips (fhir-test-cases conversion/roundtrip40_N)', () 
       const returned = convertor.convertResourceToR6(again(converted));
       expect(canonicalJson(converted)).toEqual(canonicalJson(read('r6', 'converted', name)));
       expect(canonicalJson(returned)).toEqual(canonicalJson(read('r6', 'returned', name)));
-      expect(canonicalJson(returned)).toEqual(canonicalJson(src));
+      if (!name.startsWith(CLEANUP_PREFIX)) {
+        expect(canonicalJson(returned)).toEqual(canonicalJson(src));
+      }
     });
   });
 });

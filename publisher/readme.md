@@ -21,10 +21,15 @@ and a checkout of each website's web folder on the server, and push access to th
 3. **Approval**: a user who may approve for the website approves it (or deletes it).
 4. **Publication** (`publishing`): the module clones the supporting repositories (the history
    and web templates, and the IG registry), pulls the web folder, runs the IG Publisher in
-   go-publish mode, checks the result is a publication build, moves files too big for GitHub
+   go-publish mode (its working copies of the IG go in `publish-temp` in the task folder, and
+   are removed once the web folder is pushed), checks the result is a publication build, moves files too big for GitHub
    out of the web folder (`large-file-archive`), commits and pushes the web folder, then the
    IG registry. With a `github-app`, it then tags the IG source repository and makes a GitHub
    release with a zip of the source - a failure there is only a warning.
+
+If a publication fails between the start of the go-publish run and the commit, the web folder is
+reset (`git reset --hard`, `git clean -fd` in its git root), so the next publication starts from a
+clean folder. A commit that could not be pushed stays, and goes out with the next publication.
 
 A task that fails can be retried. Only one task runs at a time.
 

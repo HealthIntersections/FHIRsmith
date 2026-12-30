@@ -27,6 +27,7 @@ const { RoaringBitmap32 } = require('roaring-js');
 const { readMeta, writtenBy, orderOf } = require('./meta');
 const { validateCatalogRows, validateUsesTable, validateFiltersTable, validateStatusAndCompat } = require('./schema-contract');
 const { setCache } = require('./set-cache');
+const { settings } = require('./settings');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -338,7 +339,10 @@ class Store {
       list.push(s);
     };
     const def = this.refsetDef(refsetId);
-    const STEP = 50000;
+    // the concepts a piece covers: as a member filter's (settings.memberRangeChunk). At 50,000, the
+    // inactive concepts of SAME AS (they cluster) came in one piece: 517 ms on the International
+    // edition, held by two tx.fhir.org processes at once for 1 s (2026-12)
+    const STEP = settings.memberRangeChunk;
     for (let lo = this.lo; def && def.types[0] === 'c' && lo <= this.hi; lo += STEP) {
       const rows = this.refsetMemberRows(refsetId, null, { raw: true, conceptsOnly: true, concepts: [lo, lo + STEP - 1] });
       for (const r of rows) {
@@ -350,13 +354,16 @@ class Store {
       yield;
     }
     if (unresolved.length) {
+      yield;
       const ids = this.resolveCodes(unresolved.map(([c]) => c));
       for (const [c, s] of unresolved) {
         const t = ids.get(c);
         if (t != null && t <= this.hi) add(t, s);
       }
     }
+    yield;
     const keys = Uint32Array.from([...byTarget.keys()].sort((a, b) => a - b));
+    yield;
     const starts = new Uint32Array(keys.length + 1);
     let n = 0;
     for (const list of byTarget.values()) n += list.length;
@@ -1211,6 +1218,26 @@ class Store {
     return !!d && d.role === 'language';
   }
 
+  /**
+   * A reference set whose members are descriptions, not concepts: a language reference set, and any
+   * other whose rows are about items (900000000000490003 |Description inactivation indicator|,
+   * 900000000000531004 |REFERS TO|). It has no concept members: ^ and `concept in` are refused
+   * for it when it is named, and it adds nothing to ^ of an expression (tx-ecosystem
+   * snomed-expand-ecl-memberOf-descriptions, -memberOf-any). The file keeps a set for the ones
+   * that aren't language reference sets - the concepts that own the descriptions - which was
+   * given as their members: ^ 900000000000490003 was 56,554 concepts (the US edition)
+   */
+  isDescriptionRefset(rid) {
+    const d = this.relations.get(rid);
+    return !!d && (d.role === 'language' || d.subjectKind === 'item');
+  }
+
+  /** does the reference set have any rows? */
+  refsetHasRows(rid) {
+    const d = this.relations.get(rid);
+    return !!d && !!this.stmt('SELECT EXISTS(SELECT 1 FROM main.record WHERE relation_id = ?)').pluck().get(d.id);
+  }
+
   literalValues(ids, pid, stats) {
     const out = new Map();
     if (!ids.length) return out;
@@ -1221,6 +1248,12 @@ class Store {
     for (const [s, v] of rows) if (!out.has(s)) out.set(s, v);
     if (stats) count(stats, this, q, rows.length);
     return out;
+  }
+
+  /** literalRows for some concepts (subject ids) */
+  literalRowsOf(pids, ids) {
+    return this.stmt(`SELECT subject_id AS concept_id, property_id, group_id, value FROM main.literal WHERE active = 1
+      AND property_id IN (SELECT value FROM json_each(?)) AND subject_id IN (SELECT value FROM json_each(?))`).all(json(pids), json(ids));
   }
 
   literalRows(pids) {
@@ -1456,7 +1489,8 @@ class Store {
         rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.item i JOIN main.record r ON r.relation_id = ? AND r.subject_id = i.id
           WHERE i.concept_id = ? AND r.active = 1 ORDER BY i.id, r.seq`).raw().all(rel.id, subjectId));
       }
-    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.concepts && opts.targetIn)) {
+    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.fieldRanges && opts.fieldRanges.length) ||
+      (opts.fieldNumbers && opts.fieldNumbers.length) || (opts.fieldNodes && opts.fieldNodes.length) || (opts.concepts && (opts.targetIn || opts.targetNotIn))) {
       // the rows of some concepts (opts.subjects, sorted ids), and/or whose string columns have one
       // of some values (opts.fieldEquals: [{index, values}], index the column's place in the fields
       // JSON, refsetFieldIndex), with opts.targetIn too: chosen in SQL, so only those are decoded (a
@@ -1473,6 +1507,39 @@ class Store {
         if (!Number.isInteger(fe.index) || fe.index < 0) throw new Error('fieldEquals: a column index is required');
         where.push(`json_extract(fields, '$[${fe.index}]') IN (SELECT value FROM json_each(?))`);
         args.push(JSON.stringify(fe.values.map(String)));
+      }
+      // opts.fieldRanges: [{index, op, value}], value capital letters, digits and '.' (compile.js
+      // stringRanges): the rows whose column is such text in range, or anything else (a number, a
+      // node, other characters, which the filter orders differently), for the filter to decide
+      // opts.targetNotIn: node ids: the rows whose target is none of them, or that have none (for the filter)
+      if (opts.targetNotIn) {
+        where.push('(target_id IS NULL OR target_id NOT IN (SELECT value FROM json_each(?)))');
+        args.push(JSON.stringify(opts.targetNotIn));
+      }
+      // opts.fieldNumbers: [{index, op, value}] (compile.js numericFields): the rows whose numeric
+      // column is a number that passes, or anything else but null (for the filter to decide)
+      for (const fn of opts.fieldNumbers || []) {
+        if (!Number.isInteger(fn.index) || fn.index < 0) throw new Error('fieldNumbers: a column index is required');
+        if (!['=', '!=', '<', '<=', '>', '>='].includes(fn.op) || !Number.isFinite(fn.value)) throw new Error('fieldNumbers: an operator and a number are required');
+        const t = `json_type(fields, '$[${fn.index}]')`;
+        where.push(`((${t} IN ('integer', 'real') AND json_extract(fields, '$[${fn.index}]') ${fn.op} ?) OR ${t} NOT IN ('integer', 'real', 'null'))`);
+        args.push(fn.value);
+      }
+      // opts.fieldNodes: [{index, op ('=' or '!='), ids}] (a concept column's node ids, compile.js):
+      // the rows whose column is (or isn't) one of them, or anything but a node id or null (a code, for the filter)
+      for (const fn of opts.fieldNodes || []) {
+        if (!Number.isInteger(fn.index) || fn.index < 0) throw new Error('fieldNodes: a column index is required');
+        if (fn.op !== '=' && fn.op !== '!=') throw new Error('fieldNodes: = or != is required');
+        const t = `json_type(fields, '$[${fn.index}]')`;
+        where.push(`((${t} = 'integer' AND json_extract(fields, '$[${fn.index}]') ${fn.op === '=' ? 'IN' : 'NOT IN'} (SELECT value FROM json_each(?))) OR ${t} NOT IN ('integer', 'null'))`);
+        args.push(JSON.stringify(fn.ids));
+      }
+      for (const fr of opts.fieldRanges || []) {
+        if (!Number.isInteger(fr.index) || fr.index < 0) throw new Error('fieldRanges: a column index is required');
+        if (!['<', '<=', '>', '>='].includes(fr.op)) throw new Error('fieldRanges: an operator is required');
+        const v = `json_extract(fields, '$[${fr.index}]')`;
+        where.push(`(${v} ${fr.op} ? OR json_type(fields, '$[${fr.index}]') IS NOT 'text' OR ${v} GLOB '*[^A-Z0-9.]*')`);
+        args.push(String(fr.value));
       }
       const subjects = opts.subjects ? JSON.stringify(opts.subjects) : null;
       const range = opts.concepts || null;
@@ -1638,6 +1705,12 @@ class Store {
       this._hasAlternateIds = this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get();
     }
     return this._hasAlternateIds;
+  }
+
+  /** a concept's identifier rows, as allAlternateIds gives them */
+  alternateIdRowsOf(id) {
+    return this.stmt('SELECT subject_id, property_id, value FROM main.identifier WHERE subject_id = ?').raw().all(id)
+      .map(([s, p, v]) => ({ concept_id: s, scheme_id: this.propsById.get(p).conceptId, identifier: String(v) }));
   }
 
   allAlternateIds() {

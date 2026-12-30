@@ -280,6 +280,11 @@ What is posted:
 - the names of the modules that are on - not their settings
 - roughly how many requests a day the server serves (forecast from the time it has been up, for
   the post an hour after startup)
+- how many requests it has served since its last post, which the tracker adds up into a total
+- whether it runs as a cluster ([cluster.md](cluster.md))
+- whether its npm audit check has found known vulnerabilities in the packages it uses (yes or no,
+  not which; nothing if the check is off). Like the email address below, the tracker shows this
+  only to an administrator logged in to the tracker's own server
 - a random id, made the first time and kept in the data folder as `tracker-id`, so two servers
   with the same host name are told apart. The tracker doesn't show it
 - **the administrator's email address, `server.administratorEmail`, if it is set.** It is sent

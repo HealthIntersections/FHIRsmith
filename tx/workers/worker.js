@@ -1202,6 +1202,16 @@ class TerminologyWorker {
       setCachedWrapper(resource, cs);
       return cs;
     }
+    if (resource.resourceType === 'ValueSet') {
+      // converted a piece at a time: an expansion of tens of thousands of codes held the event loop
+      // for 2 s (tx.fhir.org, 2026-12)
+      const vs = await ValueSet.createAsync(resource, fhirVersion, pause);
+      setCachedWrapper(resource, vs);
+      if (hash && typeof vs.prepareExpansionKeyHash === 'function') {
+        await vs.prepareExpansionKeyHash(pause);
+      }
+      return vs;
+    }
     const res = this.wrapRawResource(resource);
     if (hash && res && typeof res.prepareExpansionKeyHash === 'function') {
       await res.prepareExpansionKeyHash(pause);

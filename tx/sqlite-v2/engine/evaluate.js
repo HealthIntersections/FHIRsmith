@@ -32,6 +32,11 @@ const PROBE_MAX = 20000;      // probe a costly input when the candidates are at
 const SCAN_CHUNK = 4096;      // lazy evaluation: candidates examined per chunk
 const ROW_CHUNK = 5000;       // rows read and tested per statement between pauses (scans, probes)
 const DESC_CHUNK = 1000;      // concepts whose descriptions are read and tested between pauses (_descFilter)
+const DESC_WORK = 20000;      // and, within a chunk, tests of a description against a term between pauses
+const HIER_CHUNK = 1000;      // concepts whose descendants (or children) sets are read and merged between pauses (_hier)
+const PROPIN_NARROW = 2000;   // more values than this are first cut to the values the property has (_propIn)
+const ANC_WALK_MAX = 200;      // the ancestors of more concepts than this are found a level at a time, not by a walk from each (_hier)
+const DESC_SQL_TERMS = 400;   // a description scan's SQL tests at most this many terms (SQLite's expression depth is 1,000)
 
 // Cooperative evaluation. The evaluation steps are generators: a bare `yield` marks a pause
 // point between chunks of a long read, `yield*` runs a sub-step. runSync drives one straight
@@ -82,6 +87,8 @@ function* spanG(trace, label, kind, system, g) {
 }
 
 const FREE = new Set(['listed', 'all', 'active', 'inactive', 'leaf', 'empty', 'ids', 'set']);
+// the values of a 'sets' node loaded at a time
+const SETS_CHUNK = 500;
 
 class Unsupported extends Error {
   constructor(reason, detail) {
@@ -99,6 +106,9 @@ function key(node) {
       if (n === '_key' || n === 'why' || n === 'label' || n === 'eclOrder') return undefined; // eclOrder: order only (engine.js)
       if (n === 'layer') return 'L' + v.id; // a supplement layer: its identity, not its content
       if (n === 'from') return 'S' + v.uid; // another file of the same system
+      if (n === 'order') return undefined; // the order a set is listed in, not what is in it
+      // what main's ECL gave for an expression (snomed.js eclFallback): the expression, not its ids
+      if (v && v.t === 'ids' && typeof v.mainEcl === 'string') return 'M' + v.mainEcl;
       return v;
     });
     Object.defineProperty(node, '_key', { value: k, enumerable: false });
@@ -111,6 +121,7 @@ function label(node) {
   if (node.label) return node.label;
   switch (node.t) {
     case 'set': return ['', 'all', 'active', 'leaf', 'descendants', 'prop', 'hasProp', 'refset'][node.kind] + (node.pid ? ' p' + node.pid : '') + (node.kind > 3 ? ' ' + node.value : '');
+    case 'sets': return 'prop p' + node.pid + ' (' + node.values.length + ' values)';
     case 'ids': return node.ids.length + ' codes';
     case 'member': return node.label || 'member filter';
     case 'and': case 'or': return node.t + '(' + node.items.length + ')';
@@ -169,6 +180,7 @@ class Evaluator {
     const walk = (n) => {
       if (!n || typeof n !== 'object') return;
       if (n.t === 'layer' || n.t === 'xlate') return;
+      if (n.t === 'sets') return; // loaded a piece at a time as it is evaluated
       if (n.t === 'set') {
         const k = n.kind + ':' + n.pid + ':' + (n.vk || 0);
         if (!want.has(k)) want.set(k, { kind: n.kind, pid: n.pid, vk: n.vk || 0, values: new Set() });
@@ -234,6 +246,19 @@ class Evaluator {
       case 'leaf': return S.leaf(st, this.local);
       case 'ids': return new RoaringBitmap32(node.ids);
       case 'set': return S.getSet(node.kind, node.pid, node.value, st, this.local, node.vk || 0);
+      case 'sets': {
+        // one property's sets for many values (compile.js litSets), SETS_CHUNK at a time with a pause between
+        let parts = [];
+        for (let i = 0; i < node.values.length; i += SETS_CHUNK) {
+          if (i) yield;
+          if (this.budget) this.budget.check('property values');
+          for (const b of S.loadSets(node.kind, node.pid, node.values.slice(i, i + SETS_CHUNK), st, this.local, node.vk || 0).values()) {
+            if (b && b.size) parts.push(b);
+          }
+          if (parts.length > SETS_CHUNK) parts = [RoaringBitmap32.orMany(parts)];
+        }
+        return parts.length === 1 ? parts[0] : RoaringBitmap32.orMany(parts);
+      }
       case 'self': {
         const r = (yield* this.matG(node.of)).clone();
         r.add(node.id);
@@ -272,9 +297,26 @@ class Evaluator {
         return RoaringBitmap32.orMany([...S.loadSets(KIND.prop, node.pid, keys, st, this.local).values()]);
       }
       case 'refsetOf': {
-        const ids = (yield* this.matG(node.of)).toArray();
-        const sets = [...S.loadSets(KIND.refset, 0, ids, st, this.local).values()];
-        return sets.length ? RoaringBitmap32.orMany(sets) : new RoaringBitmap32();
+        // ^ (expression): only a reference set has members. Every concept of the expression was
+        // looked up, in one statement (^ (<< 138875005): 380,000 keys, 0.9 s in one piece), and each
+        // one that isn't a reference set was then kept as an empty set (set-cache.js). (A file with
+        // an ordered list property reads a list's members too: every concept is asked)
+        const of = yield* this.matG(node.of);
+        let ids;
+        if (S.listProp || !S.relations) ids = of.toArray();
+        else {
+          ids = [];
+          // (a reference set of descriptions adds nothing: store.isDescriptionRefset)
+          for (const id of S.relations.keys()) if (of.has(id) && !S.isDescriptionRefset(id)) ids.push(id);
+          ids.sort((a, b) => a - b);
+        }
+        let out = new RoaringBitmap32();
+        for (let i = 0; i < ids.length; i += HIER_CHUNK) {
+          if (i) yield;
+          const parts = [...S.loadSets(KIND.refset, 0, ids.slice(i, i + HIER_CHUNK), st, null).values()].filter((b) => b.size);
+          if (parts.length) out = RoaringBitmap32.orMany(out.size ? [out, ...parts] : parts);
+        }
+        return out;
       }
       case 'descFilter': {
         if (node.ids) {
@@ -285,7 +327,7 @@ class Evaluator {
         }
         if (node.fts && S.hasFts) {
           // full-text pre-selection (compile.js termFtsQuery), then the exact test on the candidates
-          return yield* this._descFilter(node, this._ftsConcepts(node.fts), true);
+          return yield* this._descFilter(node, yield* this._ftsConcepts(node.fts), true);
         }
         if (node.words.length) {
           // full-text pre-selection, then the exact test on the candidates
@@ -347,39 +389,63 @@ class Evaluator {
     const ids = of.toArray();
     const S = this.store;
     let out;
+    // the sets of many concepts are read HIER_CHUNK at a time, with a pause between, and are not
+    // kept for the rest of the evaluation (local): `< (< 138875005)` read 5,000 sets a piece, 240 ms
+    // each, and `!!> (<< 404684003)` all 129,000 in one statement, held until the request ended
     if (node.dir === 'desc') {
       out = new RoaringBitmap32();
-      for (let i = 0; i < ids.length; i += ROW_CHUNK) {
+      for (let i = 0; i < ids.length; i += HIER_CHUNK) {
         if (i) yield;
-        const sets = S.loadSets(KIND.descendants, 0, ids.slice(i, i + ROW_CHUNK), this.stats, this.local);
+        const sets = S.loadSets(KIND.descendants, 0, ids.slice(i, i + HIER_CHUNK), this.stats, ids.length > HIER_CHUNK ? null : this.local);
         const parts = [...sets.values()].filter((b) => b.size);
         if (parts.length) out = RoaringBitmap32.orMany(out.size ? [out, ...parts] : parts);
       }
     } else if (node.dir === 'children') {
       out = new RoaringBitmap32();
-      for (let i = 0; i < ids.length; i += ROW_CHUNK) {
+      for (let i = 0; i < ids.length; i += HIER_CHUNK) {
         if (i) yield;
-        const sets = S.loadSets(KIND.prop, S.hierarchy.id, ids.slice(i, i + ROW_CHUNK), this.stats, this.local);
+        const sets = S.loadSets(KIND.prop, S.hierarchy.id, ids.slice(i, i + HIER_CHUNK), this.stats, ids.length > HIER_CHUNK ? null : this.local);
         const parts = [...sets.values()].filter((b) => b.size);
         if (parts.length) out = RoaringBitmap32.orMany(out.size ? [out, ...parts] : parts);
       }
     } else if (node.dir === 'top' || node.dir === 'bottom') {
-      const sets = S.loadSets(KIND.descendants, 0, ids, this.stats, this.local);
-      if (node.dir === 'top') {
-        out = RoaringBitmap32.andNot(of, RoaringBitmap32.orMany([...sets.values()]));
-      } else {
-        out = new RoaringBitmap32();
-        for (let i = 0; i < ids.length; i++) {
-          if (i && i % ROW_CHUNK === 0) yield;
-          if (!sets.get(ids[i]).intersects(of)) out.add(ids[i]);
+      // top: the members that are no descendant of a member; bottom: those with no descendant that is one
+      const top = node.dir === 'top';
+      let below = new RoaringBitmap32();
+      out = new RoaringBitmap32();
+      for (let i = 0; i < ids.length; i += HIER_CHUNK) {
+        if (i) yield;
+        const chunk = ids.slice(i, i + HIER_CHUNK);
+        const sets = S.loadSets(KIND.descendants, 0, chunk, this.stats, ids.length > HIER_CHUNK ? null : this.local);
+        if (top) {
+          const parts = [...sets.values()].filter((b) => b.size);
+          if (parts.length) below = RoaringBitmap32.orMany(below.size ? [below, ...parts] : parts);
+        } else {
+          for (const id of chunk) if (!sets.get(id).intersects(of)) out.add(id);
         }
       }
-      return out;
+      return top ? RoaringBitmap32.andNot(of, below) : out;
     } else if (node.dir === 'parents') {
       out = new RoaringBitmap32();
       for (let i = 0; i < ids.length; i += ROW_CHUNK) {
         if (i) yield;
         for (const r of S.linksFrom(ids.slice(i, i + ROW_CHUNK), new Set([S.hierarchy.id]), true, this.stats)) out.add(r.t);
+      }
+    } else if (S.closure == null && S.hierarchy && ids.length > ANC_WALK_MAX) {
+      // the ancestors of many concepts, a level at a time: the parents of the set, then the parents
+      // of those not seen before, ... - as many steps as the hierarchy is deep, each a few
+      // statements. A walk up from each concept (>> (<< 404684003): 129,000 walks) was 4.7 s
+      out = new RoaringBitmap32();
+      const hid = new Set([S.hierarchy.id]);
+      let frontier = ids;
+      while (frontier.length) {
+        const next = new RoaringBitmap32();
+        for (let i = 0; i < frontier.length; i += ROW_CHUNK) {
+          yield;
+          for (const r of S.linksFrom(frontier.slice(i, i + ROW_CHUNK), hid, true, this.stats)) next.add(r.t);
+        }
+        frontier = RoaringBitmap32.andNot(next, out).toArray();
+        out.orInPlace(next);
       }
     } else {
       out = new RoaringBitmap32();
@@ -395,14 +461,26 @@ class Evaluator {
   * _propIn(node) {
     const V = yield* this._propValues(node);
     if (V.size === 0) return new RoaringBitmap32();
-    this.spend(V.size * node.pids.length, 'value sets');
-    const vals = V.toArray();
+    // many values: only a value the property has links to has a set, so each property is asked for
+    // the values it has, not for every value (PROPIN_NARROW). `363698007 != << 123037004` asked
+    // for the sets of the 340,000 concepts that aren't body structures, 500 a statement, each one
+    // not there then kept as an empty set; and `* : * = << 123037004` was refused as too costly
+    // (35,000 values of 180 attributes), where few of the attributes have any of the values
+    const narrow = V.size > PROPIN_NARROW;
+    if (!narrow) this.spend(V.size * node.pids.length, 'value sets');
+    const all = narrow ? null : V.toArray();
     // the stored prop sets keyed by target concept_id, settings.propInChunk values to a statement,
     // with a pause between: a SNOMED CT attribute's values (<<17621005 OR <<281301001: thousands)
     // were read, deserialized and merged in one step of 2 s (tx.fhir.org, 2026-12)
     const chunk = Math.max(1, settings.propInChunk);
     let out = null;
     for (const pid of node.pids) {
+      let vals = all;
+      if (narrow) {
+        if (out) yield;
+        vals = RoaringBitmap32.and(V, this._propKeys(pid, node.vk || 0)).toArray();
+        this.spend(vals.length, 'value sets');
+      }
       for (let i = 0; i < vals.length; i += chunk) {
         if (out) yield;
         const sets = this.store.loadSets(KIND.prop, pid, vals.slice(i, i + chunk), this.stats, this.local, node.vk || 0);
@@ -428,10 +506,22 @@ class Evaluator {
     if (this.isFree(node.values)) return yield* this.matG(node.values);
     let targets = null;
     for (const pid of node.pids) {
-      const keys = new RoaringBitmap32(this.store.propValues(pid, this.stats, node.vk || 0).map((r) => r.value).filter((v) => Number.isInteger(v)));
+      const keys = this._propKeys(pid, node.vk || 0);
       targets = targets ? RoaringBitmap32.or(targets, keys) : keys;
     }
     return yield* this.filterG(node.values, targets);
+  }
+
+  /** the concepts a property has links to (the keys of its stored prop sets), read once an evaluation */
+  _propKeys(pid, vk) {
+    if (!this._keys) this._keys = new Map();
+    const k = pid + ':' + vk;
+    let keys = this._keys.get(k);
+    if (!keys) {
+      keys = new RoaringBitmap32(this.store.propValues(pid, this.stats, vk).map((r) => r.value).filter((v) => Number.isInteger(v)));
+      this._keys.set(k, keys);
+    }
+    return keys;
   }
 
   * _and(items) {
@@ -520,9 +610,18 @@ class Evaluator {
     }
   }
 
-  /** the concepts with a designation the full-text query matches (the trigram index) */
-  _ftsConcepts(query) {
-    return new RoaringBitmap32(this.store.ftsDesignationConcepts(query, this.stats));
+  /**
+   * the concepts with a designation one of the full-text queries matches (the trigram index: one a
+   * term, compile.js termFtsQueries), with a pause between the queries
+   */
+  * _ftsConcepts(queries) {
+    const out = new RoaringBitmap32();
+    for (let k = 0; k < queries.length; k++) {
+      if (k) yield;
+      if (this.budget) this.budget.check('full-text query');
+      out.addMany(this.store.ftsDesignationConcepts(queries[k], this.stats));
+    }
+    return out;
   }
 
   /**
@@ -537,7 +636,7 @@ class Evaluator {
     const out = new RoaringBitmap32();
     const filters = yield* this._descFilters(node.filters);
     if (!narrowed && node.fts && S.hasFts && cand.size > settings.descNarrowMin) {
-      cand = RoaringBitmap32.and(cand, this._ftsConcepts(node.fts));
+      cand = RoaringBitmap32.and(cand, yield* this._ftsConcepts(node.fts));
       yield;
     } else if (!narrowed && !node.fts && cand.size > Math.max(settings.descNarrowMin, S.conceptCount * settings.descScanShare)) {
       // a term with no text the index can look for (wild:"*a*"): the description scan
@@ -551,11 +650,21 @@ class Evaluator {
     // a dialect filter reads the acceptability rows (a file with designation.rank does not read them
     // otherwise)
     const opts = { withAcc: node.filters.some((f) => f.field === 'dialect' || f.field === 'dialectid'), withExternalId: node.filters.some((f) => f.field === 'id') };
+    // a filter with many terms (a list can have 1,000) tests each description against each: the
+    // pauses follow the tests made, not only the concepts read - 1,000 concepts' descriptions
+    // against 900 terms was one piece of 1 s
+    const weight = descWeight(node.filters);
+    let work = 0;
     for (let i = 0; i < ids.length; i += DESC_CHUNK) {
       if (i) yield;
       const rows = S.designationRows(ids.slice(i, i + DESC_CHUNK), this.stats, opts);
       for (const [id, list] of rows) {
         if (list.some((d) => (activeFilter || d.active) && node.filters.every((f) => descMatches(d, f)))) out.add(id);
+        work += list.length * weight;
+        if (work >= DESC_WORK) {
+          work = 0;
+          yield;
+        }
       }
     }
     return out;
@@ -577,7 +686,12 @@ class Evaluator {
     const out = new RoaringBitmap32();
     const { lo, hi } = S.itemIdRange();
     if (lo == null) return out;
-    const step = Math.max(1, settings.descScanChunk);
+    // (SQL tests every row against every term: fewer rows a piece for more terms - 300 terms on
+    // 50,000 rows was 350 ms a piece)
+    const terms = Math.max(1, plan.params.length);
+    const step = Math.max(1, Math.floor(settings.descScanChunk / Math.max(1, terms / 16)));
+    const weight = descWeight(plan.filters);
+    let work = 0;
     for (let a = lo; a <= hi; a += step) {
       if (a !== lo) yield;
       if (this.budget) this.budget.check('description scan');
@@ -593,6 +707,11 @@ class Evaluator {
         for (const [id, list] of S.designationRowsOfItems(items, this.stats)) {
           if (out.has(id)) continue;
           if (list.some((d) => (plan.activeFilter || d.active) && plan.filters.every((f) => descMatches(d, f)))) out.add(id);
+          work += list.length * weight;
+          if (work >= DESC_WORK) {
+            work = 0;
+            yield;
+          }
         }
       }
     }
@@ -637,6 +756,16 @@ class Evaluator {
     for (let k = 0; k < node.filters.length; k++) sets.push(node.filters[k].node ? yield* this.matG(node.filters[k].node) : null);
     const base = { raw: true };
     if (node.fieldEquals) base.fieldEquals = node.fieldEquals;
+    if (node.fieldRanges) base.fieldRanges = node.fieldRanges;
+    if (node.fieldNumbers) base.fieldNumbers = node.fieldNumbers;
+    if (node.targetNotFilter != null && sets[node.targetNotFilter].size <= 10000) base.targetNotIn = sets[node.targetNotFilter].toArray();
+    // a concept column other than the target: the rows with (or without) the expression's concepts, when they are few
+    const fieldNodes = [];
+    for (let k = 0; k < node.filters.length; k++) {
+      const f = node.filters[k];
+      if (f.fieldIndex != null && sets[k] && sets[k].size <= 10000) fieldNodes.push({ index: f.fieldIndex, op: f.op, ids: sets[k].toArray() });
+    }
+    if (fieldNodes.length) base.fieldNodes = fieldNodes;
     if (node.targetFilter != null && sets[node.targetFilter].size <= 10000) base.targetIn = sets[node.targetFilter].toArray();
     const tests = node.filters.map((f, k) => memberTest(S, f, sets[k]));
     const needCode = [...new Set(node.filters.filter((f) => f.needCode).map((f) => f.i))];
@@ -919,9 +1048,17 @@ function memberTest(S, f, set) {
     }
   };
   const str = (a, b) => String(a).localeCompare(String(b));
+  // = and != against a list of strings are looked up, not compared one by one (as main's
+  // _eclPrepareMemberFilters: the values as NFC): a list can have 1,000 values, and every row is
+  // tested - 1,000 values that SQL can't choose rows by (not ASCII, or numbers) was 300-500 ms a piece
+  const nfc = (v) => String(v).normalize('NFC');
+  const lookup = (f.op === '=' || f.op === '!=') && Array.isArray(f.values) ? new Set(f.values.map(nfc)) : null;
   const codeOf = (v, codes) => (typeof v === 'number' ? ((codes && codes.get(v)) ?? '') : v);
   if (f.field === 'active') return () => (f.op === '=') === f.value;
-  if (f.field === 'effectivetime') return (r) => r.effective_time != null && cmp(String(r.effective_time), f.op, f.values, str);
+  if (f.field === 'effectivetime') {
+    if (lookup) return (r) => r.effective_time != null && lookup.has(nfc(r.effective_time)) === (f.op === '=');
+    return (r) => r.effective_time != null && cmp(String(r.effective_time), f.op, f.values, str);
+  }
   if (f.field === 'moduleid') return (r) => r.module_id != null && (f.op === '=' ? set.has(r.module_id) : !set.has(r.module_id));
   const i = f.i;
   if (f.valueType === 'expression') {
@@ -939,6 +1076,7 @@ function memberTest(S, f, set) {
     return (r, codes) => (f.op === '=') === ((String(codeOf(r.f[i], codes)) === '1' || String(codeOf(r.f[i], codes)).toLowerCase() === 'true') === f.value);
   }
   // string / time
+  if (lookup) return (r, codes) => r.f[i] != null && r.f[i] !== '' && lookup.has(nfc(codeOf(r.f[i], codes))) === (f.op === '=');
   return (r, codes) => r.f[i] != null && r.f[i] !== '' && cmp(String(codeOf(r.f[i], codes)), f.op, f.values, str);
 }
 
@@ -960,6 +1098,10 @@ const LANG = "lower(coalesce(nullif(language, ''), 'en'))";
  */
 function descScanPlan(filters, uses) {
   if (!filters.some((f) => f.field === 'term' && f.matchers && f.matchers.length)) return null;
+  // SQL tests a term at a time, chained with OR: SQLite refuses an expression more than 1,000 deep
+  // ("Expression tree is too large": a list of 1,000 two-letter terms was that error), and many
+  // terms are no quicker in SQL than read and tested here
+  if (filters.reduce((n, f) => n + (f.field === 'term' && f.matchers ? f.matchers.length : 0), 0) > DESC_SQL_TERMS) return null;
   const activeFilter = filters.some((f) => f.field === 'active');
   const base = activeFilter ? '' : 'active = 1 AND ';
   const exact = [];
@@ -1047,10 +1189,25 @@ function termSupersetSql(f) {
   return { sql: '(' + terms.join(' OR ') + ')', params };
 }
 
+/** how many tests of a description against a term one description costs a filter block (at least 1) */
+function descWeight(filters) {
+  return Math.max(1, filters.reduce((n, f) => n + (f.matchers ? f.matchers.length : 0), 0));
+}
+
 function descMatches(d, f) {
   let r;
   switch (f.field) {
-    case 'term': r = f.matchers.some((m) => m(d.term)); break;
+    case 'term': {
+      // the description is split into words, and lowered, once for all the filter's terms
+      let words = null;
+      let lower = null;
+      r = f.matchers.some((m) => {
+        if (m.testWords) return m.testWords(words || (words = m.termWords(d.term)));
+        if (m.testLower) return m.testLower(lower == null ? (lower = d.term.toLowerCase()) : lower);
+        return m(d.term);
+      });
+      break;
+    }
     case 'language': r = f.values.includes(String(d.language || 'en').toLowerCase().split('-')[0]); break;
     case 'type': case 'typeid': r = !f.uses || (!!d.use && f.uses.includes(d.use.code)); break;
     case 'active': r = d.active === f.value; break;
@@ -1095,4 +1252,4 @@ function compileRe(src) {
   }
 }
 
-module.exports = { Evaluator, Unsupported, key, label, compileRe, PROBE_MAX, FREE, runSync, runAsync, descScanPlan };
+module.exports = { Evaluator, Unsupported, key, label, compileRe, PROBE_MAX, FREE, runSync, runAsync, descScanPlan, limits: { HIER_CHUNK, PROPIN_NARROW, DESC_WORK, DESC_SQL_TERMS, ANC_WALK_MAX } };

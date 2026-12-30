@@ -6,7 +6,7 @@
 
 const {XMLParser} = require('fast-xml-parser');
 const {
-  ConceptKind, Operator, TokenType, UcumException, Decimal, Utilities,
+  ConceptKind, Operator, TokenType, UcumException, Decimal,
   BaseUnit, DefinedUnit, Prefix, Value, Term, Symbol, Factor, Canonical, CanonicalUnit,
   Registry
 } = require('./ucum-types.js');
@@ -141,8 +141,15 @@ class Lexer {
         if (nextCh === Lexer.NO_CHAR && this.index > this.source.length) {
           throw new UcumException(`Error processing unit '${truncate(this.source)}': unterminated annotation`);
         }
-        if (!Utilities.isAsciiChar(nextCh)) {
+        // an annotation is made of the characters 33 - 126, less the curly braces (which can't be nested)
+        if (nextCh > '~') {
           throw new UcumException(`Error processing unit '${truncate(this.source)}': Annotation contains non-ascii characters`);
+        }
+        if (nextCh === ' ') {
+          throw new UcumException(`Error processing unit '${truncate(this.source)}': an annotation can't contain a space`);
+        }
+        if (nextCh < ' ') {
+          throw new UcumException(`Error processing unit '${truncate(this.source)}': an annotation can't contain control characters`);
         }
         if (nextCh === '{') {
           throw new UcumException(`Error processing unit '${truncate(this.source)}': an annotation can't contain '{'`);
@@ -583,7 +590,9 @@ class UcumEssenceParser {
       trimValues: true,
       parseTrueNumberOnly: false,
       arrayMode: false,
-      alwaysCreateTextNode: true
+      alwaysCreateTextNode: true,
+      // the essence has numeric character references (amp&#232;re); without this they are left as they are
+      htmlEntities: true
     });
   }
 

@@ -1419,8 +1419,13 @@ class ValueSetDatabase {
   async listAllValueSets() {
     const db = await this._getReadConnection();
     try {
-      const rows = await db.all('SELECT url FROM valuesets ORDER BY url');
-      return rows.map(row => row.url);
+      // a piece at a time: 41,000 urls in one message took 1.1 s to reach the main thread
+      // (tx.fhir.org, 2026-12: the operations page)
+      const urls = [];
+      for await (const rows of db.iterate('SELECT url FROM valuesets ORDER BY url')) {
+        for (const row of rows) urls.push(row.url);
+      }
+      return urls;
     } catch (err) {
       throw new Error(`Failed to list value sets: ${err.message}`);
     }

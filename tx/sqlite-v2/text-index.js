@@ -34,7 +34,11 @@ const { RoaringBitmap32 } = require('roaring-js');
 const { TextQuery, words: textWords, stem: stemOf, languageOf, stemmerName } = require('../library/text-match');
 
 const FORMAT = 'text-match/1';
-const SEARCH_CACHE = 8;
+// the searches a file keeps (cached): the last 1,024, in 8 MB at most (a search is 1-50 KB; 183
+// KB for LOINC "blood"). tx.fhir.org, 2026-12: it kept 8, and a LOINC type-ahead client sent 20,000
+// searches a day in bursts of 100 over 60-70 filters; 8 answered 16% of them, 256 would answer 66%
+const SEARCH_CACHE = 1024;
+const SEARCH_CACHE_BYTES = 8 * 1024 * 1024;
 // pause points (evaluate.js runAsync): concepts whose names are read and ranked per statement,
 // and comparisons per sort step
 const NAMES_CHUNK = 500;
@@ -67,6 +71,15 @@ function cmpCodeNumber(x, y) {
  * yield cooperatively and only run on actual score ties.
  */
 function tieComparator(store, ids, stats) {
+  return runSync(tieComparatorG(store, ids, stats));
+}
+
+// the hits' concept rows read at a time, for tieComparatorG: a short filter ("de") has tens of
+// thousands of hits, whose rows took 3 s in one statement on tx.fhir.org (2026-12)
+const TIE_ROWS_CHUNK = 5000;
+
+/** tieComparator, reading the hits' rows TIE_ROWS_CHUNK at a time with a pause between */
+function* tieComparatorG(store, ids, stats) {
   const words = store.orderWords('searchTies');
   if (words.length === 1 && words[0] === 'id') return (a, b) => a - b;
   if (words.length === 1 && words[0] === 'stored') {
@@ -74,7 +87,15 @@ function tieComparator(store, ids, stats) {
     return (a, b) => rank(a) - rank(b);
   }
   const needRows = words.some((w) => w === 'code' || w === 'code-number' || w === 'display');
-  const rows = needRows ? store.conceptRows(Array.from(ids), stats) : null;
+  let rows = null;
+  if (needRows) {
+    const all = Array.from(ids);
+    rows = new Map();
+    for (let i = 0; i < all.length; i += TIE_ROWS_CHUNK) {
+      if (i) yield;
+      for (const [id, r] of store.conceptRows(all.slice(i, i + TIE_ROWS_CHUNK), stats)) rows.set(id, r);
+    }
+  }
   const rank = words.includes('stored') ? store.rankOrdinal() : null;
   const col = (id, c) => String((rows.get(id) || {})[c] ?? '');
   const cmps = words.map((w) => {
@@ -443,12 +464,26 @@ function* cached(store, key, fn) {
     const hit = cache.get(key);
     cache.delete(key);
     cache.set(key, hit);
-    return hit;
+    return hit.result;
   }
   const result = yield* fn();
-  cache.set(key, result);
-  while (cache.size > SEARCH_CACHE) cache.delete(cache.keys().next().value);
+  if (cache.has(key)) return result; // another request kept it while this one worked
+  const bytes = searchBytes(result);
+  if (bytes > SEARCH_CACHE_BYTES) return result;
+  cache.set(key, { result, bytes });
+  store._textSearchBytes = (store._textSearchBytes || 0) + bytes;
+  while (cache.size > SEARCH_CACHE || store._textSearchBytes > SEARCH_CACHE_BYTES) {
+    const [oldest, entry] = cache.entries().next().value;
+    cache.delete(oldest);
+    store._textSearchBytes -= entry.bytes;
+  }
   return result;
+}
+
+/** about the memory a kept search takes */
+function searchBytes(result) {
+  if (!result) return 64;
+  return 64 + (result.ids ? result.ids.byteLength : 0) + (result.bm ? result.bm.getSerializationSizeInBytes('portable') : 0);
 }
 
 /** the concepts whose code is in one of the ranges [low, high): [id, code] in code order */
@@ -614,7 +649,7 @@ function* searchG(store, text, lang, stats = null) {
       const have = new Set(codes.map(([id]) => id));
       const head = [...named.keys()].filter((id) => !have.has(id));
       const tailFiltered = tail.filter((id) => !have.has(id));
-      const tie = tieComparator(store, [...head, ...tailFiltered], stats);
+      const tie = yield* tieComparatorG(store, [...head, ...tailFiltered], stats);
       const sorted = yield* sortG(head, (a, b) => (named.get(b) - named.get(a)) || tie(a, b));
       const rest = yield* sortG(tailFiltered, tie);
       out = [...new Set(codes.map(([id]) => id))].concat(sorted, rest);
@@ -624,7 +659,7 @@ function* searchG(store, text, lang, stats = null) {
       for (const [id, r] of codes) if (r != null && r > (score.get(id) ?? 0)) score.set(id, r);
       for (const id of tail) if (!score.has(id)) score.set(id, 0);
       const keys = [...score.keys()];
-      const tie = tieComparator(store, keys, stats);
+      const tie = yield* tieComparatorG(store, keys, stats);
       out = yield* sortG(keys, (a, b) => (score.get(b) - score.get(a)) || tie(a, b));
     }
     return { bm: new RoaringBitmap32(out), ids: Uint32Array.from(out) };
@@ -666,5 +701,5 @@ const search = (...a) => runSync(searchG(...a));
 module.exports = {
   FORMAT, WordIndex, SplitTextIndex, eachSearchName, searchNamesOf, searchNamesSelection, searchCandidates,
   computeTextIndexFrom, textIndexOf, primaryLanguage, countsFromLE, countsToLE, usableLanguages,
-  search, searchG, textLanguages, tieOrdinal, tieComparator, cmpCodeNumber, cmpBinary, sortG,
+  search, searchG, textLanguages, tieOrdinal, tieComparator, tieComparatorG, cmpCodeNumber, cmpBinary, sortG,
 };

@@ -76,6 +76,52 @@ function stringEquals(S, rid, filters) {
   return out;
 }
 
+// the characters whose order (String.localeCompare, the filters' comparison) is SQLite's (the
+// bytes'): '.' before the digits before the capital letters. Not so for '_', lower case and others
+const RANGE_CHARS = /^[A-Z0-9.]+$/;
+
+/**
+ * The `column < "string"` (<=, >, >=) member filters that SQL can choose rows by
+ * (store.refsetMemberRows fieldRanges): on a string column other than the target, with a value of
+ * capital letters, digits and '.', which SQL orders as the filter does. SQL returns the rows whose
+ * value is such text in range, and every row with any other value (for the filter to decide).
+ * tx.fhir.org, 2026-12: ^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }} read and decoded
+ * the whole ICD-10 map for each term of an expression: 1.6 s each, 10.6 s for one with 46
+ */
+function stringRanges(S, rid, filters) {
+  const out = [];
+  if (typeof S.refsetFieldIndex !== 'function') return out;
+  for (const fl of filters) {
+    if (fl.valueType !== 'string' || !['<', '<=', '>', '>='].includes(fl.operator) || !Array.isArray(fl.values) || !fl.values.length) continue;
+    const v = fl.values[0];
+    if (typeof v !== 'string' || !RANGE_CHARS.test(v)) continue;
+    const col = S.refsetFieldIndex(rid, fl.field);
+    if (!col || col.type !== 's') continue;
+    out.push({ index: col.index, op: fl.operator, value: v });
+  }
+  return out;
+}
+
+/**
+ * The `column op #number` member filters SQL can choose rows by (store.refsetMemberRows
+ * fieldNumbers): on a numeric column; SQL returns the rows whose value is a number that passes,
+ * and every row whose value is anything else but null (text: the filter decides). tx.fhir.org,
+ * 2026-12: ^ 447562003 {{ M mapGroup = #2 }} read and decoded the whole ICD-10 map, 1-4.4 s
+ */
+function numericFields(S, rid, filters) {
+  const out = [];
+  if (typeof S.refsetFieldIndex !== 'function') return out;
+  for (const fl of filters) {
+    if (fl.valueType !== 'numeric' || !['=', '!=', '<', '<=', '>', '>='].includes(fl.operator)) continue;
+    const v = Number(fl.value);
+    if (!Number.isFinite(v)) continue;
+    const col = S.refsetFieldIndex(rid, fl.field);
+    if (!col || col.type !== 'i') continue;
+    out.push({ index: col.index, op: fl.operator, value: v });
+  }
+  return out;
+}
+
 class Compiler {
   /**
    * @param {object} term { store, grammar (the grammar's filter rules, or none), layers: [{store, ...}] }
@@ -89,6 +135,12 @@ class Compiler {
     // then_link rows over an ordered list property in the list's order (implicitValueSets enumerate)
     this.listOrder = !!opts.listOrder;
     this.codeMap = new Map(); // codes resolved while compiling this request (one statement for all)
+    // a property's stored values, read once while compiling this request (propValues), and
+    // literalKeys' indexes of them. An `in` list compiles a value at a time (rowFilter), and each
+    // value read every stored value again: 1,093 values of LOINC EXAMPLE_UNITS, 1,093 reads of
+    // 1,093 rows, 220 ms unbroken; a property with 100,000 values would be minutes
+    this.valuesMemo = new Map();
+    this.keyIndexes = new Map();
     // the request's ECL time budget (ecl-budget.js), when there is a request
     this.eclBudget = term.eclBudget || null;
   }
@@ -444,7 +496,7 @@ class Compiler {
     const plain = [];
     for (const id of ids) {
       if (!(S.relations && S.relations.has(id))) plain.push(id);
-      else if (S.isLanguageRefset(id)) {
+      else if (S.isDescriptionRefset(id)) {
         const code = S.codesOf([id])[0] || String(id);
         throw new FilterError(`The members of reference set ${code} aren't concepts, so concept ${op} can't be evaluated for it`,
           { invalid: true, nonConceptRefSet: code, filterText: `concept ${op}` });
@@ -516,7 +568,7 @@ class Compiler {
           node = this.bothValues(p, vals);
         } else if (op === '=' && ['integer', 'decimal', 'dateTime'].includes(p.type) && /^(eq|ne|gt|lt|ge|le|sa|eb|ap)./.test(String(value))) {
           // R5 CodeSystem 4.8.15.1: FHIR search prefixes on integer, decimal and dateTime properties
-          node = litSets(p.id, this.store.propValues(p.id, this.stats).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
+          node = litSets(p.id, this.propValues(p.id).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
         } else {
           node = litSets(p.id, this.literalKeys(p, vals, exact, asDisplay));
         }
@@ -539,8 +591,8 @@ class Compiler {
           const labels = this.store.valueLabels(p);
           if (labels) {
             const re = regexUtilities.compile('^(?:' + value + ')$');
-            const keys = Object.keys(labels).filter((k) => re.test(String(labels[k])));
-            return litSets(p.id, this.store.propValues(p.id, this.stats).map((r) => r.value).filter((x) => keys.includes(String(x))));
+            const keys = new Set(Object.keys(labels).filter((k) => re.test(String(labels[k]))));
+            return litSets(p.id, this.propValues(p.id).map((r) => r.value).filter((x) => keys.has(String(x))));
           }
         }
         return { t: 'litMatch', pid: p.id, re: value };
@@ -574,9 +626,29 @@ class Compiler {
       else lits.push(lit ? v.replace(/^#/, '').replace(/^"(.*)"$/, '$1') : v);
     }
     if (lits.length) {
-      const keys = this.store.propValues(p.id, this.stats, 2);
+      // the keys a value names: its text, or (a number) its number - looked up, not a scan of every
+      // key for each value (rowFilter compiles an `in` list a value at a time)
+      const keys = this.propValues(p.id, 2);
+      const mk = p.id + ':both';
+      let ix = this.keyIndexes.get(mk);
+      if (!ix) {
+        ix = { byText: new Map(), byNumber: new Map() };
+        keys.forEach((r, i) => {
+          const t = String(r.value);
+          if (!ix.byText.has(t)) ix.byText.set(t, []);
+          ix.byText.get(t).push(i);
+          if (typeof r.value === 'number') {
+            if (!ix.byNumber.has(r.value)) ix.byNumber.set(r.value, []);
+            ix.byNumber.get(r.value).push(i);
+          }
+        });
+        this.keyIndexes.set(mk, ix);
+      }
+      const { byText, byNumber } = ix;
       for (const v of lits) {
-        for (const r of keys) if (String(r.value) === v || (typeof r.value === 'number' && Number(v) === r.value)) items.push({ t: 'set', kind: KIND.prop, pid: p.id, value: r.value, vk: 2 });
+        const n = Number(v);
+        const at = new Set([...(byText.get(v) || []), ...(Number.isNaN(n) ? [] : byNumber.get(n) || [])]);
+        for (const i of [...at].sort((x, y) => x - y)) items.push({ t: 'set', kind: KIND.prop, pid: p.id, value: keys[i].value, vk: 2 });
       }
     }
     return items.length === 0 ? { t: 'empty' } : items.length === 1 ? items[0] : { t: 'or', items };
@@ -618,32 +690,88 @@ class Compiler {
    * (ignoring case)
    */
   literalKeys(p, vals, exact = false, asDisplay = false) {
-    const keys = this.store.propValues(p.id, this.stats);
-    const out = new Set();
-    const labels = asDisplay ? this.store.valueLabels(p) : null;
     const fold = (x) => String(x).toLowerCase();
+    const index = this.keyIndex(p, exact);
+    const labels = asDisplay ? this.labelIndex(p) : null;
+    const out = new Set();
     for (const v of vals) {
       const want = [v];
-      if (labels) for (const [k, d] of Object.entries(labels)) if (fold(d) === fold(v)) want.push(k);
-      for (const r of keys) {
-        const sv = String(r.value);
-        if (want.some((w) => (exact ? sv === w : fold(sv) === fold(w)))) out.add(r.value);
-      }
+      if (labels) for (const k of labels.get(fold(v)) || []) want.push(k);
+      // (a value's keys in stored order, as the scan of every key found them)
+      const hits = new Set();
+      for (const w of want) for (const x of index.get(exact ? String(w) : fold(w)) || []) hits.add(x);
+      if (hits.size > 1) for (const x of index.order.filter((y) => hits.has(y))) out.add(x);
+      else for (const x of hits) out.add(x);
     }
     return [...out];
+  }
+
+  /** the stored values of a property (store.propValues), read once in this request */
+  propValues(pid, vk = 0) {
+    const k = pid + ':' + vk;
+    let r = this.valuesMemo.get(k);
+    if (!r) {
+      r = this.store.propValues(pid, this.stats, vk);
+      this.valuesMemo.set(k, r);
+    }
+    return r;
+  }
+
+  /** a property's stored values by their text (exact) or their lower-case text: literalKeys */
+  keyIndex(p, exact) {
+    const k = p.id + ':' + (exact ? 'x' : 'f');
+    let m = this.keyIndexes.get(k);
+    if (!m) {
+      m = new Map();
+      m.order = [];
+      for (const r of this.propValues(p.id)) {
+        const t = exact ? String(r.value) : String(r.value).toLowerCase();
+        let a = m.get(t);
+        if (!a) m.set(t, a = []);
+        a.push(r.value);
+        m.order.push(r.value);
+      }
+      this.keyIndexes.set(k, m);
+    }
+    return m;
+  }
+
+  /** a property's value labels by their lower-case text: the keys they label */
+  labelIndex(p) {
+    const k = p.id + ':labels';
+    let m = this.keyIndexes.get(k);
+    if (m === undefined) {
+      const labels = this.store.valueLabels(p);
+      m = labels ? new Map() : null;
+      if (labels) {
+        for (const [key, d] of Object.entries(labels)) {
+          const t = String(d).toLowerCase();
+          let a = m.get(t);
+          if (!a) m.set(t, a = []);
+          a.push(key);
+        }
+      }
+      this.keyIndexes.set(k, m);
+    }
+    return m;
   }
 
   // ---- ECL -----------------------------------------------------------------------------------
 
   ecl(text) {
-    let ast;
+    let ast, tokens;
     try {
-      ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
+      tokens = new ECLLexer(text).tokenize();
+      ast = new ECLParser(tokens).parse();
     } catch (e) {
       throw new FilterError(e.message, { eclSyntax: true });
     }
     const budget = this.eclBudget;
     if (budget) budget.begin(text);
+    const outerSrc = this._eclSrc;
+    const outerDepth = this._eclDepth;
+    this._eclSrc = { text: String(text), tokens };
+    this._eclDepth = 0;
     try {
       const pre = new Set();
       collectIds(ast, pre);
@@ -657,16 +785,74 @@ class Compiler {
       return node;
     } catch (e) {
       // a feature the engine does not evaluate: the grammar may hand the expression on (SNOMED CT:
-      // main's ECL over this file); otherwise the error stands
-      if (e.unsupported && this.grammar.eclFallback) return this.grammar.eclFallback(this, text, e);
+      // main's ECL over this file); otherwise the error stands. (Not when it is main's ECL that
+      // refused a part of it, mainEclFailed: it would refuse the whole)
+      if (e.unsupported && !e.mainEclFailed && this.grammar.eclFallback) return this.grammar.eclFallback(this, text, e);
       throw e;
     } finally {
+      this._eclSrc = outerSrc;
+      this._eclDepth = outerDepth;
       if (budget) budget.end();
     }
   }
 
+  /**
+   * An expression constraint as a node. One the engine does not evaluate (Unsupported) inside a
+   * larger expression is handed on by itself, where the grammar hands ECL on (eclFallback: main's
+   * ECL), and the rest stays with the engine: the smallest expression that holds the feature, as
+   * the text it was read from (eclSourceOf). The whole expression went, for one feature anywhere in
+   * it: `(<< 404684003 {{ term = "heart" }}) AND (< 404684003 : { [1..1] 363698007 = << 39057004 })`
+   * took 4.3 s in main's ECL, which reads each concept's descriptions, where the engine's
+   * description filter takes milliseconds. The expression as a whole (the outermost node) is left
+   * to ecl(), which hands on the text as it was given
+   */
   eclNode(n) {
     this.eclCheck('compiling ECL');
+    const depth = this._eclDepth || 0;
+    this._eclDepth = depth + 1;
+    try {
+      return this._eclNode(n);
+    } catch (e) {
+      const sub = depth > 0 && e && e.unsupported && !e.mainEclFailed && this.grammar.eclFallback ? this.eclSourceOf(n) : null;
+      if (sub == null) throw e;
+      try {
+        return this.grammar.eclFallback(this, sub, e);
+      } catch (x) {
+        // main's ECL refused it too: that is the answer for every expression it is part of
+        if (x && x.unsupported) x.mainEclFailed = true;
+        throw x;
+      }
+    } finally {
+      this._eclDepth = depth;
+    }
+  }
+
+  /** the text an expression node was read from (the parser's span of tokens: ecl.js), or null */
+  eclSourceOf(n) {
+    const src = this._eclSrc;
+    const span = n && n.span;
+    if (!src || !Array.isArray(span) || !(span[1] > span[0])) return null;
+    const last = src.tokens[Math.min(span[1], src.tokens.length) - 1];
+    if (!last || typeof last.end !== 'number') return null;
+    const start = span[0] > 0 ? src.tokens[span[0] - 1].end : 0;
+    const text = src.text.slice(start, last.end).trim();
+    return text || null;
+  }
+
+  /** the text of a refined expression's refinement (what follows its colon), or null */
+  eclRefinementSource(n) {
+    const src = this._eclSrc;
+    const span = n && n.span;
+    const base = n && n.base && n.base.span;
+    if (!src || !Array.isArray(span) || !Array.isArray(base)) return null;
+    const colon = src.tokens[base[1]];
+    const last = src.tokens[Math.min(span[1], src.tokens.length) - 1];
+    if (!colon || colon.type !== 'COLON' || !last || !(span[1] - 1 > base[1])) return null;
+    const text = src.text.slice(colon.end, last.end).trim();
+    return text || null;
+  }
+
+  _eclNode(n) {
     switch (n.type) {
       case 'SubExpressionConstraint': return this.eclSub(n);
       case 'CompoundExpressionConstraint': {
@@ -682,8 +868,29 @@ class Compiler {
         if (n.operator === 'Disjunction') return { t: 'or', items: [l, r], eclOrder: 'disj' };
         return { t: 'minus', a: l, b: r, eclOrder: 'minus' };
       }
-      case 'RefinedExpressionConstraint':
-        return { t: 'and', items: [this.eclNode(n.base), this.eclRefinement(n.refinement)], eclOrder: 'base' };
+      case 'RefinedExpressionConstraint': {
+        const base = this.eclNode(n.base);
+        let refinement;
+        try {
+          refinement = this.eclRefinement(n.refinement);
+        } catch (e) {
+          // a refinement the engine does not evaluate, of a base that is more than a concept with
+          // an operator (a filter, an expression in brackets, ^): X : R is X AND (* : R), so only
+          // `* : R` is handed on, and the base stays with the engine.
+          // `<< 404684003 {{ term = "..." }} : { [1..1] ... }` went whole: 3.7 s, nearly all of it
+          // main's ECL reading the descriptions of every finding. (A plain base goes with its
+          // refinement, as before: main's ECL tests the base's concepts only)
+          const text = e && e.unsupported && !e.mainEclFailed && this.grammar.eclFallback && !plainFocus(n.base) ? this.eclRefinementSource(n) : null;
+          if (text == null) throw e;
+          try {
+            refinement = this.grammar.eclFallback(this, '* : ' + text, e);
+          } catch (x) {
+            if (x && x.unsupported) x.mainEclFailed = true;
+            throw x;
+          }
+        }
+        return { t: 'and', items: [base, refinement], eclOrder: 'base' };
+      }
       case 'DottedExpressionConstraint': {
         let cur = this.eclNode(n.base);
         for (const a of n.attributes) cur = { t: 'propOf', pids: this.eclAttrIds(a), sources: cur };
@@ -756,19 +963,26 @@ class Compiler {
       base = { t: 'all' };
     } else if (f.type === 'MemberOf') {
       if (f.fields) throw new Unsupported('ecl-feature', 'member fields');
+      // the reference set: one in brackets with nothing else, ^ (R), is R named (as main's ECL has it)
+      let rs = f.refSet;
+      while (rs.type === 'SubExpressionConstraint' && !rs.operator && !(rs.filters && rs.filters.length)) rs = rs.focus;
       if (f.memberFilters && f.memberFilters.length) {
-        if (f.refSet.type !== 'ConceptReference') throw new Unsupported('ecl-feature', 'member filter on a refset expression');
-        return this.eclMemberFilter(this.eclConcept(f.refSet.conceptId), f.refSet.conceptId, f.memberFilters);
+        if (rs.type !== 'ConceptReference') throw new Unsupported('ecl-feature', 'member filter on a refset expression');
+        if (this.store.isDescriptionRefset(this.eclConcept(rs.conceptId))) throw descriptionMembers(rs.conceptId, '^');
+        return this.eclMemberFilter(this.eclConcept(rs.conceptId), rs.conceptId, f.memberFilters);
       }
-      if (f.refSet.type === 'ConceptReference') {
-        const rid = this.eclConcept(f.refSet.conceptId);
-        // a language reference set: its members are descriptions (as main reports it)
-        if (this.store.isLanguageRefset(rid)) throw descriptionMembers(f.refSet.conceptId, '^');
+      if (rs.type === 'ConceptReference') {
+        const rid = this.eclConcept(rs.conceptId);
+        // a reference set of descriptions (a language reference set, or any other whose rows are
+        // about descriptions): it has no concept members (as main reports it)
+        if (this.store.isDescriptionRefset(rid)) throw descriptionMembers(rs.conceptId, '^');
         base = { t: 'set', kind: KIND.refset, pid: 0, value: rid };
-      } else if (f.refSet.type === 'Wildcard') {
-        throw new Unsupported('ecl-feature', '^ *');
+      } else if (rs.type === 'Wildcard') {
+        // ^ *: the members of every reference set of concepts (it went to main's ECL, which made a
+        // record of every member of every reference set: 0.7 s in one piece, 1.6 GB on the US edition)
+        base = { t: 'refsetOf', of: { t: 'all' } };
       } else {
-        base = { t: 'refsetOf', of: this.eclNode(f.refSet) };
+        base = { t: 'refsetOf', of: this.eclNode(rs) };
       }
     } else if (f.type === 'AltIdentifier') {
       throw new Unsupported('ecl-feature', 'alternate identifier');
@@ -844,7 +1058,7 @@ class Compiler {
       const vals = (f.values || []).map(String);
       const cmp = { '=': (x) => vals.includes(x), '!=': (x) => !vals.includes(x), '<': (x) => x < vals[0], '<=': (x) => x <= vals[0], '>': (x) => x > vals[0], '>=': (x) => x >= vals[0] }[f.operator];
       if (!p || !cmp) throw new Unsupported('ecl-feature', 'effectiveTime ' + f.operator);
-      return litSets(p.id, S.propValues(p.id, this.stats).filter((r) => cmp(String(r.value).replace(/-/g, ''))).map((r) => r.value));
+      return litSets(p.id, this.propValues(p.id).filter((r) => cmp(String(r.value).replace(/-/g, ''))).map((r) => r.value));
     }
     throw new Unsupported('ecl-feature', 'concept filter ' + f.field);
   }
@@ -879,9 +1093,10 @@ class Compiler {
     }
     // and, for any term filter (wild: too, and a list of terms), the pre-selection as a query: a
     // concept with a designation passing the block passes it (the first term filter that has one)
+    // (a query a term: evaluate.js runs them with a pause between)
     let fts = null;
     for (const f of prepared) {
-      if (!fts) fts = termFtsQuery(f);
+      if (!fts) fts = termFtsQueries(f);
     }
     void S;
     // descriptions named by id: their concepts are the candidates (item external_id)
@@ -1008,7 +1223,7 @@ class Compiler {
         test = opName === 'EQUALS' ? any : (x) => !isNum(x) && !tests.some((t) => t(String(x)));
       }
       if (!test) throw new Unsupported('ecl-feature', 'concrete ' + opName);
-      const keys = S.propValues(pid, this.stats).filter((r) => test(r.value)).map((r) => r.value);
+      const keys = this.propValues(pid).filter((r) => test(r.value)).map((r) => r.value);
       items.push(litSets(pid, keys));
     }
     if (!items.length) return { t: 'empty' };
@@ -1049,6 +1264,12 @@ class Compiler {
       const t = types[i];
       if (fl.valueType === 'expression' && t !== 'c') throw new FilterError(`Reference set field ${fl.field} is not a concept field`);
       if (fl.valueType === 'numeric' && t !== 'i') throw new FilterError(`Reference set field ${fl.field} is not a numeric field`);
+      // a concept column other than the target (its node ids in the fields): SQL can choose rows
+      // by the expression's concepts, when they are few (evaluate.js _member, fieldNodes)
+      if (fl.valueType === 'expression' && (fl.operator === '=' || fl.operator === '!=') && typeof S.refsetFieldIndex === 'function') {
+        const col = S.refsetFieldIndex(rid, fl.field);
+        if (col && col.type === 'c') out.fieldIndex = col.index;
+      }
       // a node column compared as text (a string or boolean filter): its codes are looked up
       if (fl.valueType !== 'expression' && fl.valueType !== 'numeric') out.needCode = true;
       return out;
@@ -1058,8 +1279,15 @@ class Compiler {
     // those targets, when they are few (evaluate.js)
     const onTarget = target ? prepared.findIndex((f) => f.field === target && f.op === '=' && f.valueType === 'expression') : -1;
     if (onTarget >= 0) node.targetFilter = onTarget;
+    // `target != <expression>`: SQL leaves out the rows with those targets, when they are few
+    const offTarget = target ? prepared.findIndex((f) => f.field === target && f.op === '!=' && f.valueType === 'expression') : -1;
+    if (offTarget >= 0) node.targetNotFilter = offTarget;
+    const fieldNumbers = numericFields(S, rid, filters);
+    if (fieldNumbers.length) node.fieldNumbers = fieldNumbers;
     const fieldEquals = stringEquals(S, rid, filters);
     if (fieldEquals.length) node.fieldEquals = fieldEquals;
+    const fieldRanges = stringRanges(S, rid, filters);
+    if (fieldRanges.length) node.fieldRanges = fieldRanges;
     if (opts.subjects) node.subjects = opts.subjects;
     return node;
   }
@@ -1087,14 +1315,17 @@ class Compiler {
       if (!op) return this.eclAttrIds(name.focus);
       if (op === 'DESCENDANT_OR_SELF_OF' || op === 'DESCENDANT_OF') {
         const d = S.getSet(KIND.descendants, 0, id, this.stats);
-        const ids = d.toArray();
-        if (op === 'DESCENDANT_OR_SELF_OF') ids.push(id);
-        const rows = S.conceptRows(ids, this.stats);
+        // the refinable properties whose concept is one of them: the properties are asked (a few
+        // hundred), not the descendants - `<< 138875005 = *` read the rows of every concept in the
+        // edition here, while compiling, where nothing pauses (0.3 s for each compile of the
+        // expression, and a request compiles it more than once)
         // is-a too, when it is one of them (it is a descendant of 246061005 |Attribute|)
         const out = new Set();
-        for (const r of rows.values()) {
-          const p = S.props.get(r.code);
-          if (p && p.refinable) out.add(p.id);
+        const refinable = [...S.props.values()].filter((p) => p.refinable);
+        const cids = this.ids(refinable.map((p) => p.code));
+        for (const p of refinable) {
+          const cid = cids.get(p.code);
+          if (cid != null && (d.has(cid) || (op === 'DESCENDANT_OR_SELF_OF' && cid === id))) out.add(p.id);
         }
         if (op === 'DESCENDANT_OR_SELF_OF' && S.hierarchy && S.hierarchy.code === name.focus.conceptId) out.add(S.hierarchy.id);
         return [...out];
@@ -1135,8 +1366,14 @@ function pidsOf(p) {
 }
 
 /** literal property = any of the stored keys: their prop sets (prefetched in one statement) */
+// more values than this: one node for them all, which the evaluator loads a piece at a time
+// (evaluate.js 'sets'). tx.fhir.org, 2026-12: (392259005 OR ...) : * > #100 compiled to an OR of a
+// set for each of thousands of drug strengths, loaded at once before evaluating: 14 s, unbroken
+const LIT_SETS_INLINE = 64;
+
 function litSets(pid, keys) {
   if (!keys.length) return { t: 'empty' };
+  if (keys.length > LIT_SETS_INLINE) return { t: 'sets', kind: KIND.prop, pid, values: keys };
   const items = keys.map((v) => ({ t: 'set', kind: KIND.prop, pid, value: v }));
   return items.length === 1 ? items[0] : { t: 'or', items };
 }
@@ -1147,6 +1384,11 @@ const DIALECT_ALIASES = {
   'nl-nl': '31000146106', 'es-es': '448879004', 'sv-se': '46011000052107'
 };
 
+/** a description's words, as a match: term is tested against them */
+function termWords(t) {
+  return t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
 /** ECL term matching: "match" = every word is a prefix of a word of the term; "wild" = whole-term pattern */
 function termMatcher(v) {
   if (typeof v === 'string') v = { kind: 'match', value: v };
@@ -1155,10 +1397,12 @@ function termMatcher(v) {
     return wildTermMatcher(String(v.value));
   }
   const words = v.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const m = (t) => {
-    const tw = t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    return words.every((w) => tw.some((x) => x.startsWith(w)));
-  };
+  // testWords: the test of a term already split into its words (termWords): a filter with many
+  // terms splits each description once, not once for each of them (evaluate.js descMatches)
+  const testWords = (tw) => words.every((w) => tw.some((x) => x.startsWith(w)));
+  const m = (t) => testWords(termWords(t));
+  m.testWords = testWords;
+  m.termWords = termWords;
   m.words = words;
   m.pieces = words;
   return m;
@@ -1169,19 +1413,50 @@ function termMatcher(v) {
  * ix_text_item: every designation's text): an FTS query that every designation matching one of
  * its terms matches - one of the terms (OR), all of its pieces (AND): the literal text a matching
  * term contains (a match: term's words, a wild: term's text between the '*'s), of 3 characters or
- * more. null when a term has no such piece, or the filter is a !=. A piece whose lower case isn't
- * one to one (ß, İ) is passed over: the index folds case its own way.
+ * more. null when a term has no such piece, or the filter is a !=. A character whose lower case
+ * isn't one to one (ß, İ, µ) splits a piece into the runs either side of it, as the index folds case
+ * its own way: a long term with one such character is still pre-selected on the rest of its text
  */
 function termFtsQuery(f) {
+  const queries = termFtsQueries(f);
+  return queries ? queries.join(' OR ') : null;
+}
+
+/**
+ * termFtsQuery as a query for each of the filter's terms: a concept with a designation a term
+ * matches is in the answer of one of them. tx.fhir.org, 2026-12: one query ORing 18 terms held the
+ * event loop for 1 s; a query a term costs the same in all, and each piece a tenth as long
+ */
+function termFtsQueries(f) {
   if (f.field !== 'term' || f.neg || !f.matchers || !f.matchers.length) return null;
-  const simple = (p) => [...p].every((c) => c.toUpperCase().toLowerCase() === c);
+  const safeChar = (c) => c.toUpperCase().toLowerCase() === c;
+  const safeRuns = (p) => {
+    const runs = [];
+    let cur = [];
+    for (const c of p) {
+      if (safeChar(c)) {
+        cur.push(c);
+      } else {
+        if (cur.length >= 3) runs.push(cur.join(''));
+        cur = [];
+      }
+    }
+    if (cur.length >= 3) runs.push(cur.join(''));
+    return runs;
+  };
   const terms = [];
   for (const m of f.matchers) {
-    const pieces = (m.pieces || []).filter((p) => p.length >= 3 && simple(p));
+    const pieces = (m.pieces || []).flatMap(safeRuns);
     if (!pieces.length) return null;
     terms.push('(' + pieces.map((p) => '"' + p.replace(/"/g, '""') + '"').join(' AND ') + ')');
   }
-  return terms.join(' OR ');
+  return terms;
+}
+
+/** a refinement's base that is a concept or `*`, with or without an operator, and nothing else */
+function plainFocus(n) {
+  return !!n && n.type === 'SubExpressionConstraint' && !(n.filters && n.filters.length) && !!n.focus
+    && (n.focus.type === 'ConceptReference' || n.focus.type === 'Wildcard');
 }
 
 function collectIds(n, out) {

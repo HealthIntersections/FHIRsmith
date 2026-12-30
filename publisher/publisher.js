@@ -400,6 +400,104 @@ class PublisherModule {
     return this.db.get('SELECT * FROM tasks WHERE status = ? ORDER BY publishing_at ASC LIMIT 1', ['publishing']);
   }
 
+  // How long a task's two runs took, in ms, from the task's status timestamps: the draft build (from the build starting
+  // to it waiting for approval) and the publication (from approval to completion). A run that failed is timed to the
+  // failure, and one still going to now (running: true). null for a run that hasn't happened.
+  // A retry is a new task, so a task's timestamps are all from the one attempt - except failed_at on a task that
+  // then completed (see updateTaskStatus), which is why failed_at only counts while the task is failed
+  taskRunTimes(task, now) {
+    const building = this.taskTime(task.building_at);
+    const waiting = this.taskTime(task.waiting_approval_at);
+    const publishing = this.taskTime(task.publishing_at);
+    const completed = task.status === 'complete' ? this.taskTime(task.completed_at) : null;
+    const failed = task.status === 'failed' ? this.taskTime(task.failed_at) : null;
+
+    const run = (start, end, isRunning) => {
+      if (start === null) {
+        return null;
+      }
+      if (end !== null) {
+        return end >= start ? { ms: end - start, running: false } : null;
+      }
+      return isRunning && now >= start ? { ms: now - start, running: true } : null;
+    };
+
+    return {
+      // a draft build that failed never got to waiting for approval, nor to publishing
+      draft: run(building, waiting !== null ? waiting : (publishing === null ? failed : null), task.status === 'building'),
+      publication: run(publishing, completed !== null ? completed : failed, task.status === 'publishing')
+    };
+  }
+
+  // the task timestamps are CURRENT_TIMESTAMP: UTC, 'YYYY-MM-DD HH:MM:SS'. Returns ms, or null
+  taskTime(value) {
+    if (!value) {
+      return null;
+    }
+    const text = String(value);
+    const ms = Date.parse(text.length === 19 && text.charAt(10) === ' ' ? text.replace(' ', 'T') + 'Z' : text);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  // mm:ss, with no hours: a run of an hour and a quarter is 75:00
+  formatRunTime(ms) {
+    const secs = Math.round(ms / 1000);
+    const two = n => (n < 10 ? '0' : '') + n;
+    return two(Math.floor(secs / 60)) + ':' + two(secs % 60);
+  }
+
+  // The task tables' cells that both tables (the home page's and the tasks page's) show the same way
+
+  // package#version, in the page's font, on one line. The task's id isn't shown: beside a package it reads as a version
+  renderPackageCell(task) {
+    return '<td class="text-nowrap">' + escape(task.npm_package_id + '#' + task.version) + '</td>';
+  }
+
+  // The login name of the user who queued the task, cut at an @ (an email address as a login is long, and the part
+  // before the @ is enough to know who). Tasks record who queued them as 'Name (login)' (see label()); a task from
+  // before that has the old users table's login. '' if neither is known
+  taskLogin(task) {
+    let login = '';
+    const label = task.created_by_label ? String(task.created_by_label).trim() : '';
+    const open = label.lastIndexOf('(');
+    if (open >= 0 && label.endsWith(')')) {
+      login = label.substring(open + 1, label.length - 1).trim();
+    } else {
+      login = String(task.user_login || label || task.user_name || '').trim();
+    }
+    const at = login.indexOf('@');
+    return at > 0 ? login.substring(0, at) : login;
+  }
+
+  // the short login; the whole of what's recorded (the name and full login) is the tooltip
+  renderUserCell(task) {
+    const login = this.taskLogin(task);
+    if (!login) {
+      return '<td><span class="text-muted">—</span></td>';
+    }
+    return '<td class="text-nowrap" title="' + escape(String(task.user_name || login)) + '">' + escape(login) + '</td>';
+  }
+
+  // the day it was queued, dd-mm-yy in the server's time zone; the full date and time is the tooltip
+  renderQueuedCell(task) {
+    const ms = this.taskTime(task.queued_at);
+    if (ms === null) {
+      return '<td><span class="text-muted">—</span></td>';
+    }
+    const d = new Date(ms);
+    const two = n => (n < 10 ? '0' : '') + n;
+    const day = two(d.getDate()) + '-' + two(d.getMonth() + 1) + '-' + two(d.getFullYear() % 100);
+    return '<td class="text-nowrap" title="' + escape(d.toLocaleString()) + '">' + day + '</td>';
+  }
+
+  // two cells, the draft build and the publication run: mm:ss, with … after a run that is still going
+  renderRunTimeCells(task, now) {
+    const times = this.taskRunTimes(task, now);
+    const cell = time => '<td class="text-nowrap">' +
+        (time ? this.formatRunTime(time.ms) + (time.running ? '…' : '') : '<span class="text-muted">—</span>') + '</td>';
+    return cell(times.draft) + cell(times.publication);
+  }
+
   async updateTaskStatus(taskId, status, additionalFields = {}) {
     const fields = ['status = ?'];
     const values = [status];
@@ -886,6 +984,17 @@ class PublisherModule {
     }
   }
 
+  // Run the part of a publication that leaves uncommitted changes in the web folder; if it fails, reset the web
+  // folder (see resetWebFolder: it logs, and never throws) and fail with the original error
+  async withWebFolderReset(task, website, action) {
+    try {
+      return await action();
+    } catch (err) {
+      await this.resetWebFolder(task, website);
+      throw err;
+    }
+  }
+
   // Confirm the package.tgz files that landed in the web tree are publication builds,
   // not the draft. Throws (failing the task) if a draft package was published.
   async verifyPublishedPackage(task, website, draftDir) {
@@ -1186,40 +1295,51 @@ class PublisherModule {
     await this.ensureLatestSushi(task.id);
 
     // Step 4: Run the IG publisher in go-publish mode
-    await this.runPublisherGoPublish(task.id, publisherJar, draftDir, website.local_folder,
-        registryDir, historyDir, templatesDir, zipsDir, publishLogFile);
+    // The publisher copies the IG into {temp}/ig-builds and builds it again there (twice, for a milestone), and never
+    // removes the copies. Left to itself that's the system temp folder - on the server a tmpfs, so the copies sit in
+    // memory until it fills. Give it a folder in the task directory, which this process removes once the IG is published
+    const publishTempDir = this.publicationTempDir(taskDir);
 
-    // Step 5: Verify publication succeeded by checking for the log file
-    const pubLogName = task.npm_package_id + '#' + task.version + '.log';
-    const pubLogPath = path.join(zipsDir, pubLogName);
-    if (!fs.existsSync(pubLogPath)) {
-      throw new Error('Publication verification failed: ' + pubLogName + ' not found in zips directory');
-    }
-    await this.logTaskMessage(task.id, 'info', 'Publication run verified: ' + pubLogName + ' found');
+    // From the moment go-publish starts until the commit, the web folder holds this publication's output, uncommitted
+    // (and staged, once 'git add' has run). If anything fails in that time - the publisher, the checks, the commit -
+    // put the web folder back as it was: otherwise the next publication to this website can't pull ('Your index
+    // contains uncommitted changes'), or its 'git add .' sweeps up this one's leftovers.
+    // The push is outside this: once committed the folder is clean, and a commit that couldn't be pushed is replayed
+    // and pushed by the next publication's pull --rebase
+    await this.withWebFolderReset(task, website, async () => {
+      await this.runPublisherGoPublish(task.id, publisherJar, draftDir, website.local_folder,
+          registryDir, historyDir, templatesDir, zipsDir, publishTempDir, publishLogFile);
 
-    // Step 5b: Verify the published package is actually a publication build.
-    // If the IG Publisher's publication run skipped package regeneration (e.g. a Jekyll
-    // or template failure), the draft package - flagged notForPublication with a file://
-    // url - can survive into the web tree. Catch that here, before anything is committed.
-    // If the check fails, the go-publish output is left uncommitted in the web folder, where the
-    // next publication's 'git add .' would sweep it up - so put the web folder back as it was.
-    try {
+      // Step 5: Verify publication succeeded by checking for the log file
+      const pubLogName = task.npm_package_id + '#' + task.version + '.log';
+      const pubLogPath = path.join(zipsDir, pubLogName);
+      if (!fs.existsSync(pubLogPath)) {
+        throw new Error('Publication verification failed: ' + pubLogName + ' not found in zips directory');
+      }
+      await this.logTaskMessage(task.id, 'info', 'Publication run verified: ' + pubLogName + ' found');
+
+      // Step 5b: Verify the published package is actually a publication build.
+      // If the IG Publisher's publication run skipped package regeneration (e.g. a Jekyll
+      // or template failure), the draft package - flagged notForPublication with a file://
+      // url - can survive into the web tree. Catch that here, before anything is committed.
       await this.verifyPublishedPackage(task, website, draftDir);
-    } catch (err) {
-      await this.resetWebFolder(task, website);
-      throw err;
-    }
 
-    // Step 5c: Move anything too big for GitHub out of the web folder, before it gets staged
-    await this.archiveLargeFiles(task, website);
+      // Step 5c: Move anything too big for GitHub out of the web folder, before it gets staged
+      await this.archiveLargeFiles(task, website);
 
-    // Step 6: Commit and push the web folder
-    await this.logTaskMessage(task.id, 'info', 'Committing changes to web folder...');
-    const gitUrl = 'https://github.com/' + task.github_org + '/' + task.github_repo + '.git';
-    const commitMsg = 'publish ' + task.npm_package_id + '#' + task.version + ' from ' + gitUrl + ' ' + task.git_branch;
-    await this.runCommand('git', ['add', '.'], { cwd: website.git_root }, task.id, 'Staging web folder changes');
-    await this.runCommand('git', ['commit', '-m', commitMsg], { cwd: website.git_root }, task.id, 'Committing web folder changes');
+      // Step 6: Commit the web folder, then push it
+      await this.logTaskMessage(task.id, 'info', 'Committing changes to web folder...');
+      const gitUrl = 'https://github.com/' + task.github_org + '/' + task.github_repo + '.git';
+      const commitMsg = 'publish ' + task.npm_package_id + '#' + task.version + ' from ' + gitUrl + ' ' + task.git_branch;
+      await this.runCommand('git', ['add', '.'], { cwd: website.git_root }, task.id, 'Staging web folder changes');
+      await this.runCommand('git', ['commit', '-m', commitMsg], { cwd: website.git_root }, task.id, 'Committing web folder changes');
+    });
+
     await this.pushWithRebase(task, website.git_root, 'web folder');
+
+    // The publication build is on the web site and zipped in the zips directory: the working copies aren't needed.
+    // A publication that fails before this keeps them, to see what went wrong; running it again clears them
+    await this.removePublicationTemp(task.id, publishTempDir);
 
     // From here on the IG is published: it's on the web site. Nothing after this may stop the remaining steps (the
     // registry, the announcement, the release, the website update script), and a failure must not read as 'the
@@ -1382,21 +1502,40 @@ class PublisherModule {
     }
   }
 
-  async runPublisherGoPublish(taskId, publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, logFile) {
-    const { spawn } = require('child_process');
+  // Where the publisher makes its working copies for a publication run (-temp): inside the task directory
+  publicationTempDir(taskDir) {
+    return path.join(taskDir, 'publish-temp');
+  }
 
-    const registryFile = path.join(registryDir, 'fhir-ig-list.json');
+  // Never throws: by the time this runs the IG is published, and a folder left behind only costs disk space
+  async removePublicationTemp(taskId, tempDir) {
+    try {
+      await fs.promises.rm(tempDir, { recursive: true, force: true });
+      await this.logTaskMessage(taskId, 'info', 'Removed the publication working copies in ' + tempDir);
+    } catch (err) {
+      await this.logTaskMessage(taskId, 'warn', 'Could not remove the publication working copies in ' + tempDir +
+          ' (' + err.message + ') - delete the folder by hand');
+    }
+  }
 
-    const args = [
+  goPublishArgs(publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, tempDir) {
+    return [
       '-jar', '-Xmx20000m', publisherJar,
       '-go-publish',
       '-source', sourceDir,
       '-web', webDir,
-      '-registry', registryFile,
+      '-registry', path.join(registryDir, 'fhir-ig-list.json'),
       '-history', historyDir,
       '-templates', templatesDir,
-      '-zips', zipsDir
+      '-zips', zipsDir,
+      '-temp', tempDir
     ];
+  }
+
+  async runPublisherGoPublish(taskId, publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, tempDir, logFile) {
+    const { spawn } = require('child_process');
+
+    const args = this.goPublishArgs(publisherJar, sourceDir, webDir, registryDir, historyDir, templatesDir, zipsDir, tempDir);
 
     await this.logTaskMessage(taskId, 'info', 'java ' + args.join(' '));
 
@@ -1538,17 +1677,16 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>ID</th><th>Package</th><th>Version</th><th>Status</th><th>Queued</th><th>User</th></tr></thead>';
+          content += '<thead><tr><th>Package</th><th>Status</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th></tr></thead>';
           content += '<tbody>';
 
           tasks.forEach(task => {
             content += '<tr>';
-            content += '<td><strong>#' + task.id + '</strong></td>';
-            content += '<td>' + escape(task.npm_package_id) + '</td>';
-            content += '<td>' + escape(task.version) + '</td>';
+            content += this.renderPackageCell(task);
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
-            content += '<td>' + new Date(task.queued_at).toLocaleString() + '</td>';
-            content += '<td>' + escape(task.user_name) + '</td>';
+            content += this.renderQueuedCell(task);
+            content += this.renderRunTimeCells(task, Date.now());
+            content += this.renderUserCell(task);
             content += '</tr>';
           });
 
@@ -1647,7 +1785,7 @@ class PublisherModule {
         } else {
           content += '<div class="table-responsive">';
           content += '<table class="table table-striped">';
-          content += '<thead><tr><th>ID</th><th>Package</th><th>Version</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>User</th><th>Actions</th></tr></thead>';
+          content += '<thead><tr><th>Package</th><th>Website</th><th>Status</th><th>IG Publisher</th><th>Queued</th><th>Draft</th><th>Publish</th><th>User</th><th>Actions</th></tr></thead>';
           content += '<tbody>';
 
           for (const task of tasks) {
@@ -1663,14 +1801,13 @@ class PublisherModule {
             );
 
             content += '<tr>';
-            content += '<td><strong>#' + task.id + '</strong></td>';
-            content += '<td><code>' + escape(task.npm_package_id) + '</code></td>';
-            content += '<td>' + escape(task.version) + '</td>';
+            content += this.renderPackageCell(task);
             content += '<td>' + escape(task.website_name) + '</td>';
             content += '<td><span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></td>';
             content += '<td>' + (task.publisher_version ? '<code>' + escape(task.publisher_version) + '</code>' : '<span class="text-muted">—</span>') + '</td>';
-            content += '<td>' + new Date(task.queued_at).toLocaleString() + '</td>';
-            content += '<td>' + escape(task.user_name) + '</td>';
+            content += this.renderQueuedCell(task);
+            content += this.renderRunTimeCells(task, Date.now());
+            content += this.renderUserCell(task);
             content += '<td class="task-actions">';
             content += '<a href="/publisher/tasks/' + task.id + '/history" class="btn btn-sm btn-outline-secondary me-1">History</a>';
 
@@ -2451,7 +2588,7 @@ class PublisherModule {
 
   // Helper methods
   async getTasks(limit = null) {
-    let sql = 'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL ORDER BY t.queued_at DESC';
+    let sql = 'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, u.login as user_login, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL ORDER BY t.queued_at DESC';
 
     if (limit) {
       sql += ' LIMIT ' + limit;

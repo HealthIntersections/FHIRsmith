@@ -96,6 +96,34 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
     expect(await count('447562003', 'false')).toBe(factory.store.conceptCount);
   });
 
+  // tx.fhir.org, 2026-12: << LOINC#2160-0 read all the edition's alternate identifiers for each
+  // request (the SNOMED CT LOINC extension: 1.6 s each, holding the event loop for 1-2 s)
+  test('an alternate identifier in ECL (LOINC#code): its concepts read for it, not every identifier', async () => {
+    const p = await factory.build(op, []);
+    const codes = async (ecl) => {
+      const prep = await p.getPrepContext(true);
+      await p.filter(prep, true, 'constraint', '=', ecl);
+      const [set] = await p.executeFilters(prep);
+      const out = [];
+      while (await p.filterMore(prep, set)) out.push((await p.filterConcept(prep, set)).code);
+      return out.sort();
+    };
+    const all = jest.spyOn(factory.store, 'allAlternateIds');
+    try {
+      expect(await codes('LOINC#104597-0')).toEqual(['483081010000100']);
+      expect(await codes('<< LOINC#14394-1')).toContain('63241010000109');
+      expect(await codes('LOINC#104597-0 OR LOINC#14394-1')).toEqual(['483081010000100', '63241010000109']);
+      const unknown = await (async () => {
+        const prep = await p.getPrepContext(true);
+        return p.filter(prep, true, 'constraint', '=', 'LOINC#99999-9').then(() => null, (e) => e);
+      })();
+      expect(unknown && unknown.message).toMatch(/No concept has the alternate identifier LOINC#99999-9/);
+      expect(all).not.toHaveBeenCalled();
+    } finally {
+      all.mockRestore();
+    }
+  });
+
   test('concrete-domain SCG $lookup emits typed concrete refinement properties without crashing on NO_REFERENCE', async () => {
     const p = await factory.build(op, []);
     const lookupProps = async (expr) => {

@@ -137,4 +137,29 @@ describe('capResourceCodes (the JSON and XML tabs)', () => {
     const cm = { resourceType: 'ConceptMap', group: [] };
     expect(capResourceCodes(cm, 1).resource).toBe(cm);
   });
+  test('with a size, the codes also stop once their JSON comes to it: big codes, fewer of them', () => {
+    // ICPC-2: 744 concepts with translations and inclusion texts, a 3.4 MB XML page within the 1000
+    const big = codeSystem(20);
+    big.concept.forEach((c) => { c.definition = 'x'.repeat(1000); });
+    const one = JSON.stringify(big.concept[0]).length;
+    const capped = capResourceCodes(big, 1000, one * 5 + 10);
+    expect(capped).toMatchObject({ shown: 5, total: 20 });
+    expect(capped.resource.concept.map((c) => c.code)).toEqual(['c0', 'c1', 'c2', 'c3', 'c4']);
+    expect(big.concept).toHaveLength(20);
+    // the count still applies, and a resource within both comes back as it is
+    expect(capResourceCodes(big, 3, 1e9)).toMatchObject({ shown: 3, total: 20 });
+    const small = codeSystem(10);
+    expect(capResourceCodes(small, 1000, 1e9).resource).toBe(small);
+  });
+
+  test('a code is counted by its own JSON, not the codes under it; and at least one code is shown', () => {
+    const cs = codeSystem(3, 4);
+    const own = JSON.stringify({ code: 'c0', display: 'Concept 0' }).length;
+    const kid = JSON.stringify({ code: 'c0.0', display: 'Child 0.0' }).length;
+    // c0 and two of its children fit
+    expect(capResourceCodes(cs, 1000, own + 2 * kid).resource.concept).toEqual([{ code: 'c0', display: 'Concept 0', concept: [cs.concept[0].concept[0], cs.concept[0].concept[1]] }]);
+    const huge = codeSystem(3);
+    huge.concept[0].definition = 'y'.repeat(5000);
+    expect(capResourceCodes(huge, 1000, 100)).toMatchObject({ shown: 1, total: 3 });
+  });
 });

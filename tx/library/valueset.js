@@ -1,15 +1,39 @@
 const {CanonicalResource} = require("./canonical-resource");
 const {InvalidError} = require("./errors");
-const {valueSetToR5, valueSetFromR5} = require("../xversion/xv-valueset");
+const {valueSetToR5, valueSetToR5G, valueSetFromR5} = require("../xversion/xv-valueset");
 const {countNested} = require("./nesting-limit");
 
 const FROM_CACHED = Symbol('ValueSet.fromCached');
+// the resource given is R5 already: createAsync converted it
+const CONVERTED = Symbol('ValueSet.converted');
+// how long createAsync converts between pauses (ms)
+const CREATE_STEP_MS = 10;
 
 /**
  * Represents a FHIR ValueSet resource with version conversion support
  * @class
  */
 class ValueSet extends CanonicalResource {
+  /**
+   * new ValueSet(jsonObj, fhirVersion), converting it to R5 a piece at a time with pause() between:
+   * a client can send a value set whose expansion has tens of thousands of codes, and converting it
+   * held tx.fhir.org's event loop for 2 s (a $validate-code's tx-resource, 2026-12)
+   * @param {Function} [pause] - awaited between the pieces (the request's checkAndYield)
+   */
+  static async createAsync(jsonObj, fhirVersion = 'R5', pause = null) {
+    const g = valueSetToR5G(jsonObj, fhirVersion);
+    let last = performance.now();
+    let r = g.next();
+    while (!r.done) {
+      if (pause && performance.now() - last >= CREATE_STEP_MS) {
+        await pause();
+        last = performance.now();
+      }
+      r = g.next();
+    }
+    return new ValueSet(r.value, fhirVersion, CONVERTED);
+  }
+
 
   /**
    * Creates a new ValueSet instance
@@ -33,8 +57,9 @@ class ValueSet extends CanonicalResource {
       return;
     }
     super(jsonObj, fhirVersion);
-    // Convert to R5 format internally (modifies input for performance)
-    this.jsonObj = valueSetToR5(jsonObj, fhirVersion);
+    // Convert to R5 format internally (modifies input for performance); createAsync has
+    // converted it already, a piece at a time
+    this.jsonObj = cachedSentinel === CONVERTED ? jsonObj : valueSetToR5(jsonObj, fhirVersion);
     this.validate();
     this.checkContained();
     this.buildMaps();

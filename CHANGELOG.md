@@ -5,7 +5,7 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.4] - 2026-mm-dd
+## [1.2.7] - 2026-mm-dd
 
 ### Security
 
@@ -13,15 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 
+- publisher: the task tables (the publisher home page and the tasks page) have Draft and Publish columns: how long the draft build and the publication run each took, as mm:ss (to the failure, for a run that failed; so far, for one still running). The wait for approval is in neither. The Package column is `package#version` in the page's font (the ID and Version columns are gone), Queued is the date alone (dd-mm-yy; the time is the tooltip), and User is the login name, cut at an `@` (the name and whole login are the tooltip)
 
 ### Changed
 
-- tx: the resources in a large request body (`asyncParseMB` or more) are worked through with a pause every 10 ms: each one under `asyncParseMB` was parsed in one go, and nothing else ran between them, so a body of hundreds of `tx-resource`s ran as one piece. A `$validate-code` with WHO ICHI resources held tx.fhir.org's event loop for 1.3 s
-- tx: what each code system supplement has in the way of displays (whether any concept has one, and the languages of its display designations) is gathered as the supplement is loaded, and kept with it: each check walked every concept of every supplement in use, parsing the language of each designation, and a text filter's choice of language checks once for each language the request names. An `$expand` of LOINC with a big supplement held tx.fhir.org's event loop for 1.2 s
-- tx (sqlite-v2, SNOMED CT): an ECL description filter on many concepts - a refinement such as `(<< 404684003) {{ term = wild:"*insomnia*" }}` - first cuts them to the concepts with a designation that contains the term's text (the trigram text index), then tests those as before: every candidate's designations were read and tested. A picker sending such ECL as the user typed (`count=8`) held tx.fhir.org's event loop in 233 of 245 stalls in a day; each request took 2-30 s, and now takes milliseconds. A term with no piece of 3 or more characters (`wild:"*a*"`), and `!=`, still read every candidate. The threshold is `descNarrowMin` in the sqlite-v2 settings (1,000 candidates)
-- tx (sqlite-v2, SNOMED CT): an ECL description filter whose term has no piece of 3 or more characters (`wild:"*q*"`, `wild:"a*"`), or is a `!=`, on most of the concepts (a refinement of more than 20,000, as `<< 404684003`) is worked out by SQL over the designations, a slice at a time with pauses: it read every concept's designations into JavaScript and tested them, 2.0-2.3 s. SQL decides the designations of ASCII text (its `LIKE` folds the case of ASCII letters only); the others are tested as before. On the International edition, `*q*` and `*zz*` take about 0.3 s, a `dialect` filter 1 s (it was 5 s), and `*a*`, which matches 120,000 concepts, 1.2 s. The settings are `descScanShare` (15% of the concepts) and `descScanChunk` (50,000 designations)
-- server: the SQLite pool's warnings about large results and results slow to reach the main thread aren't logged while the server starts: a result is late then because the main thread is loading everything else, and only the total start time matters
+- tx (HTML): the JSON and XML tabs of a resource page show its codes up to 256 KB of their JSON, as well as up to 1,000 of them, with the whole resource a link away as before: ICPC-2's 744 concepts, with their translations and inclusion and exclusion texts, made a 3.4 MB XML page that held tx.fhir.org's event loop for 1.2 s (now 111 concepts, 0.75 MB)
 
 ### Fixed
 
@@ -35,6 +31,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 (paste)
 
+## [1.2.6] - 2026-12-30
+
+### Changed
+
+- tx (sqlite-v2, SNOMED CT): an ECL member filter reads its reference set's rows 5,000 concept ids at a time, not 25,000: one matching most of the ICD-10 map (`^ 447562003 {{ M correlationId = 447561005 }}`) decoded tens of thousands of rows between pauses, holding tx.fhir.org's event loop for 1 s; it now pauses about every 25 ms, and is faster in all (380 ms to 240 ms on the International edition)
+- tx (sqlite-v2, SNOMED CT): the history index (`{{ + HISTORY }}`) is built in pieces of 5,000 concepts (`memberRangeChunk`), not 50,000: SAME AS's inactive concepts cluster, so one piece took 517 ms on the International edition, and held two of tx.fhir.org's processes for 1 s at once. It's now 15 ms at most, and the whole build 74 ms rather than 615
+- tx: the operations page (`op.html`) asks the server for the value sets whose url contains what's typed (`op-value-sets`, 50 at most): it carried every value set url, 3.4 MB, and building it held tx.fhir.org's event loop for 1.1 s when a crawler fetched it. The page is now 6.6 KB. The value set urls are read a piece at a time, and kept 5 minutes for the suggestions
+- tx (sqlite-v2, SNOMED CT): an ECL concrete-value comparison that matches many stored values (`(392259005 OR 323509004 OR 24700007) : * > #100`) loads their sets 500 values at a time with a pause between, not as one OR of thousands of sets loaded before evaluating: it held tx.fhir.org's event loop for 13.7 s (2.15 s unbroken on the International edition, now 0.73 s with no piece over 110 ms)
+- tx (sqlite-v2): the order of text-search hits with equal scores reads their concept rows 5,000 at a time with a pause between: `filter=de` under a big hierarchy read tens of thousands of rows in one go, 3.2 s on tx.fhir.org
+- tx: a value set sent with a request (tx-resource, valueSet) is converted to R5 a piece at a time (`ValueSet.createAsync`), letting other requests run: a `$validate-code` with an NDC/RxNorm value set whose expansion had tens of thousands of codes held tx.fhir.org's event loop for 3.4 s
+- tx (sqlite-v2): a literal property filter with an `in` list reads the property's stored values once for the request and looks each value up, rather than reading and comparing every stored value for each value in the list: `EXAMPLE_UNITS in` its 1,093 LOINC values read 1,093 rows 1,093 times, a 323 ms block, now 14 ms
+
+### Fixed
+
+- tx ($expand): `property=*` on LOINC no longer takes time that grows with the square of a concept's property values: LOINC Parts are the target of up to 185,135 links (LP432695-7), and adding each value searched the entry's property list, so paging `http://loinc.org/vs` with `property=*` held tx.fhir.org's event loop for 21-30 s. The properties are found through an index (100,000 values: 24 s, now under 2 s)
+- library (FHIRPath type checking): the type of `repeat()` is the types of every round, not only the first: `Patient.repeat(children()).lowerLimit` was reported as a name that isn't valid for any of the possible types
+- library: a StructureDefinition whose elements refer to each other by contentReference (`X.a` to `#X.b`, and `X.b` to `#X.a`), or that has an element with no path, gets an error saying so when its children are asked for (snapshot generation, the element model), not a stack overflow or a `TypeError`
+- publisher: a publication that fails after the IG Publisher has started writing to the web folder - the publisher failing, the checks, the commit - puts the web folder back as it was. Only a failed package check did; any other failure left its output there (staged, when the commit failed), and every later publication to that website failed with `cannot pull with rebase: Your index contains uncommitted changes` until it was cleaned up by hand
+- publisher: a publication run's working copies of the IG (the publisher's `ig-builds` and `web-root` folders) are made in `publish-temp` in the task folder, not the system temp folder, and removed once the web folder is pushed. They were never removed, so on a server whose `/tmp` is in memory they accumulated until builds failed with `No space left on device`
+- tx (UCUM): an annotation can only contain the characters 33 - 126: one with a space (`{delivered dose}`), a control character or DEL in it was accepted as a valid code, and is now an error saying which
+- tx (UCUM): the value of a `canonical` filter is a unit, and need not be in canonical form itself: `canonical = a` selects the units of time, as `canonical = s` does (it selected nothing; the FHIR specification's all-time-units value set is `canonical = a`). A value that isn't a UCUM unit is an error (422), and a filter for the dimensionless units is no longer treated as no filter at all
+- tx (UCUM): character references in the UCUM essence are read as the character they stand for: the name of the ampere was `amp&#232;re`, not `ampère`
+- library (FHIRPath): the precision of `lowBoundary()` and `highBoundary()` on a date or dateTime is the number of digits, as `precision()` counts them, not the length of the string: 10 is the hour and 12 the minute (`@2014-03.lowBoundary(10)` is `@2014-03-01T00+14:00`; 10 gave the day, and 12 was an error), 7 is an error, and a date with no precision given gets its boundary to the day
+- library (FHIRPath type checking): `repeat()` on something with no types (`{}.repeat(...)`) no longer goes around forever
+- library (snapshot generation): profiles that can't have a snapshot get an error saying why, not a stack overflow or a request that never ends: a profile that is its own base, additional base or imposed profile (directly, or by way of others), a chain of more than 100 profiles with no snapshot, a differential path with more than 100 levels, and a differential element that isn't under the differential's first element. Errors in the profile are reported as such (`DefinitionException`), not as internal errors
+- library (snapshot generation): generating a snapshot no longer changes the mappings of the profile an element's type refers to (they were shared, then merged into), nor adds an empty type to an element that has none; an `alias`, `condition` or `valueAlternatives` entry with no value, and an extension with no url in the base, are passed over
+
+### Tx Conformance Statement
+
+FHIRsmith v1.2.6 passed all 6877 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v7.0.11)
+
+## [1.2.5] - 2026-12-27
+
+### Added
+
+- Server tracker: a server's post also says how many requests it has served since its last post, whether it runs as a cluster, and whether its npm audit check has found known vulnerabilities in its packages (yes or no; nothing when the check is off)
+- tracker: the page shows each server's total requests (what it has reported, added up) and whether it is a cluster; administrators logged in to the tracker's server also see which servers have known vulnerabilities, and can delete a server that is defunct
+
+### Changed
+
+- tx: HGVS codes: each answer NLM's validation service gives (valid or not, with its message) is kept in `hgvs-answers.db` in the terminology cache folder, by every process, and the service is only asked about a code that isn't there; requests asking about the same code at the same time share one call. The timeout is 30 s (it was 5). A failure (a timeout, an HTTP error, a page that isn't JSON, an `OperationOutcome`) isn't kept, and says what went wrong. The source has an info page (`/info/hgvs`): what is kept, this process's calls and last failure, and for the server's administrators a button to empty it. On tx.fhir.org, 15 validations a day failed with HTTP 500 when the service timed out or sent back HTML
+- tracker: requests a day and total requests are shown as 2k, 4M (the exact number is the tooltip)
+- tx (sqlite-v2, SNOMED CT): ECL with a part the engine doesn't evaluate (a role group with a cardinality, `!=` or a concrete value in it, an alternate identifier, ...) has only that part evaluated by main's ECL, and the rest by the engine; a refinement of a base with a filter or in brackets has only `* : refinement` handed on. The whole expression went: `(<< 404684003 {{ term = "heart" }}) AND (< 404684003 : { [1..1] 363698007 = << 39057004 })` took 4.3 s (now 2 ms), and `(>> (<< 64572001)) AND ...` 6 s and 1.5 GB (now 0.14 s). The answers are the same; a hierarchy operator or a dotted attribute applied to such a part (`<< (...)`, `(...) . 363698007`) lists its result in the engine's order, as it does for any other set
+- tx (sqlite-v2, SNOMED CT): in ECL that main's evaluator answers, a hierarchy operator on a set (`>> (<< 64572001)`, `!!> (...)`, as an attribute's value in a role group, say) is answered from the file's stored sets, and a concept's record is made once a request: it was a walk from each member, reading each concept anew every time - 6 s and 2.3 GB for `>> (<< 64572001)`, now 0.2 s and 20 MB. The result is listed by concept, not in the order the walks reached them
+- tx (sqlite-v2): the sets kept between requests (`setCacheMB`) are counted with what keeping each costs, and the least recently used is dropped in constant time. A key with no set was kept as an empty set counted as 16 bytes: a million of them (`^ (<< 138875005)`, an attribute `!=` a set) were counted as 15 MB and held 150 MB; and once the cache was full, each set added took longer than the last, so that a request reading many sets after one that had filled it ran out of time (10 s for 0.25 s of work)
+- tx (sqlite-v2, SNOMED CT): a membership check against an ECL filter (`$validate-code`) pauses and is held to the request's time limits, as an expansion is. It ran straight through: an expression that has to be worked out whole (`>> (<< 404684003)`) held the event loop for 4.7 s for each code checked, with no limit
+- tx (sqlite-v2, SNOMED CT): ECL hierarchy operators on a set (`!!>`, `!!<`, `<`, `<<`, `>`, `>>` of an expression) read the members' sets 1,000 at a time with a pause between, and the ancestors of a big set are found a level at a time (`>> (<< 404684003)`: 4.7 s to 0.2 s; `< (< 138875005)`: 2.5 s to 0.3 s). `^ (expression)` asks only the reference sets (`^ (<< 138875005)`: one piece of 0.9 s, now 12 ms)
+- tx (sqlite-v2, SNOMED CT): an ECL attribute with many values (`363698007 != << 39057004`, `* = << 123037004`) asks each attribute for the values it has (0.9 s to 8 ms; any attribute with a value in a big set was refused as too costly, and is now answered); an attribute name `<< X` no longer reads X's descendants while compiling (`<< 138875005 = *`: 0.3 s a compile)
+- tx (sqlite-v2, SNOMED CT): an ECL description filter with many terms pauses by the tests it makes (1,000 concepts against 900 terms was one piece of 1 s) and splits each description once for all the terms; a member filter's `=` or `!=` against a list looks the value up (1,000 values SQL can't choose rows by: pieces of 300-500 ms)
+- tx (SNOMED CT): ECL that main's evaluator answers gives the event loop a turn at each node of a compound (60 big sets ANDed held it for 4 s), and on sqlite-v2 files reads a reference set the expression names in ranges first (the ICD-10 maps: one piece of 0.2-0.5 s)
+- tx (sqlite-v2, SNOMED CT): an ECL member filter with a range on a string column, `^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }}`, chooses the rows in SQL when the value is capital letters, digits and `.` (which SQL orders as the filter does); the filter still tests what SQL returns, and every row SQL can't order. Each term read and decoded the whole ICD-10 map: 1.6 s each on tx.fhir.org, 10.6 s for an expression of 46, and blocks of 1 s; it's now about 4 times faster, in pieces of 25 ms
+- tx (sqlite-v2, SNOMED CT): an ECL description filter's full-text pre-selection runs a query for each of its terms, with a pause between: one query ORing 18 terms held tx.fhir.org's event loop for 1 s
+- tx (sqlite-v2, SNOMED CT): an ECL description filter's full-text pre-selection uses the text either side of a character whose lower case isn't one to one (`µ`, `ß`, `İ`), when it is 3 characters or more: a term with one such character wasn't pre-selected at all, and every candidate description was tested (`wild:"*approximately 10 µ; nucleoli*"` on every concept of the International edition: 280 ms to 17 ms). Thanks to Josh Mandel ([#557](https://github.com/HealthIntersections/FHIRsmith/pull/557))
+- tx (sqlite-v2, SNOMED CT): an alternate identifier in ECL that SNOMED's own ECL evaluates (`<< LOINC#2160-0`) has its concepts read for it: each request read every alternate identifier of the edition into maps, 1.6 s a request on the SNOMED CT LOINC extension, holding tx.fhir.org's event loop for 1-2 s. It's now about 1 ms
+- tx (sqlite-v2, SNOMED CT): ECL member filters on a number (`mapGroup = #2`), on a concept column (`mapCategoryId = 447639009`, when the expression has 10,000 concepts or fewer) and `target != <expression>` choose the rows in SQL; the filters still test what SQL returns, and every row SQL can't judge (a value of another kind). Each read and decoded the whole ICD-10 map: 1-4.4 s on tx.fhir.org; now 3 to 10 times faster, with pieces of 60 ms or less
+- tx (sqlite-v2, SNOMED CT): an ECL refinement with a concrete value (`#160`) that SNOMED's own ECL evaluates (a role group, `<!`) reads the concrete values of each chunk of candidates with their other rows: each request read the whole edition's into a map, 1-3.6 s a request on the UK edition, holding tx.fhir.org's event loop for up to 2 s. On the International edition, `< 763158003 : { 762949000 = 387517004, 1142135004 = #500 }` went from 1,080 ms to 54 ms
+- tx (sqlite-v2): a file keeps its last 1,024 text searches (in 8 MB at most), not 8: a LOINC type-ahead client sends tx.fhir.org 20,000 searches a day, in bursts of about 100 over 60-70 filters, so nearly every one was searched again, and a burst held the processes' event loops for 1-2 s. 8 answered 16% of that day's searches; 256 would answer 66%
+- tx: a resource of 1 MB or more in a large request body is parsed a piece at a time (unless `asyncParseMB` is 0), as the body is: `JSON.parse` of one of nearly 10 MB held tx.fhir.org's event loop for 1.3 s
+
+### Fixed
+
+- tx (sqlite-v2, SNOMED CT): a reference set whose rows are about descriptions and that isn't a language reference set (900000000000490003 |Description inactivation indicator|, 900000000000531004 |REFERS TO|) is treated as a language reference set is: it has no concept members, so ECL `^` of it and `concept in` it are refused (`UNSUPPORTED_ECL`, `SNOMED_REFSET_NOT_CONCEPTS`), and it adds nothing to `^` of an expression or `^ *`. The concepts that own the descriptions were given as its members (`^ 900000000000490003`: 56,554 concepts on the US edition), and `^ (<< 138875005)` had 229 concepts `^ *` didn't. In ECL that main's evaluator answers, `^` of a reference set of descriptions was empty rather than refused. `^ (R)` is `^ R`, and `^ *` is answered by the engine (2 s to 30 ms)
+- tx (sqlite-v2, SNOMED CT): an ECL description filter with a list of 1,000 short terms (`term = ("aa" "ab" ...)`) on most of the concepts was an SQLite error (`Expression tree is too large`); it is evaluated
+
+### Tx Conformance Statement
+
+FHIRsmith v1.2.5 passed all 6845 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v7.0.11)
+
+## [1.2.4] - 2026-12-25
+
+### Added
+
+- tx (sqlite-v2): the concept maps a terminology file defines have a `title` as well as a `name`, naming the systems as people call them (`ICD-10-CM to SNOMED CT (through OMOP "Maps to")`, `OMOP to SNOMED CT`, `SNOMED CT: REPLACED BY`): the name is made of the file's own keys (OMOP's are vocabulary concept ids: `OMOP_Concepts 44819098 maps-to 44819097 Concept Map`). A system without a label is named by its URL
+- mappings: the concept maps list has Source and Target columns in place of the URL: the code systems held here (that the user may see) by name, linked, and any other by its URL. The map's URL is the name's tooltip, and the filter searches all of them
+- mappings: the pages' footer says how big the database is (MySQL's own figure, read every 6 hours)
+- mappings: a terminology file, or a version's concept maps, that has been asked to load says Queued or Loading (with how far it is), linked to the task
+
+### Changed
+
+- tx: the resources in a large request body (`asyncParseMB` or more) are worked through with a pause every 10 ms: each one under `asyncParseMB` was parsed in one go, and nothing else ran between them, so a body of hundreds of `tx-resource`s ran as one piece. A `$validate-code` with WHO ICHI resources held tx.fhir.org's event loop for 1.3 s
+- tx: what each code system supplement has in the way of displays (whether any concept has one, and the languages of its display designations) is gathered as the supplement is loaded, and kept with it: each check walked every concept of every supplement in use, parsing the language of each designation, and a text filter's choice of language checks once for each language the request names. An `$expand` of LOINC with a big supplement held tx.fhir.org's event loop for 1.2 s
+- tx (sqlite-v2, SNOMED CT): an ECL description filter on many concepts - a refinement such as `(<< 404684003) {{ term = wild:"*insomnia*" }}` - first cuts them to the concepts with a designation that contains the term's text (the trigram text index), then tests those as before: every candidate's designations were read and tested. A picker sending such ECL as the user typed (`count=8`) held tx.fhir.org's event loop in 233 of 245 stalls in a day; each request took 2-30 s, and now takes milliseconds. A term with no piece of 3 or more characters (`wild:"*a*"`), and `!=`, can't use the index (the next entry). The threshold is `descNarrowMin` in the sqlite-v2 settings (1,000 candidates)
+- tx (sqlite-v2, SNOMED CT): an ECL description filter whose term has no piece of 3 or more characters (`wild:"*q*"`, `wild:"a*"`), or is a `!=`, on most of the concepts (a refinement of more than 20,000, as `<< 404684003`) is worked out by SQL over the designations, a slice at a time with pauses: it read every concept's designations into JavaScript and tested them, 2.0-2.3 s. SQL decides the designations of ASCII text (its `LIKE` folds the case of ASCII letters only); the others are tested as before. On the International edition, `*q*` and `*zz*` take about 0.3 s, a `dialect` filter 1 s (it was 5 s), and `*a*`, which matches 120,000 concepts, 1.2 s. The settings are `descScanShare` (15% of the concepts) and `descScanChunk` (50,000 designations)
+- mappings: the concept maps loaded from terminology files before such maps had titles are given their titles at start-up, in the background, from the file each came from, if the server still has it as that version
+- mappings: the headers of the terminology files in the cache are read in the background at start-up, a few at a time: the first page that listed them (the files page, a code system's Manage page) waited seconds for them
+- library: the R4 <-> R6 convertors follow org.hl7.fhir.core as of [#2940](https://github.com/hapifhir/org.hl7.fhir.core/pull/2940): a `ValueSet.expansion.property` without a uri no longer becomes a `uri` sub-extension with no value in R4, and an R4 expansion that has one (or a `code` with no value) converts: it threw
+- server: the SQLite pool's warnings about large results and results slow to reach the main thread aren't logged while the server starts: a result is late then because the main thread is loading everything else, and only the total start time matters
+
+### Fixed
+
+- tx: a terminology file whose download didn't finish is no longer opened as if it were whole. The server downloaded straight into `terminology-cache`, so a download that was stopped (the server killed or restarted, a start that timed out, a dropped connection) left a short file that every later start used: tx.fhir.org didn't start after upgrading to 1.2.2 (`database disk image is malformed`, from a partly downloaded 6 GB OMOP file). While a file downloads there is a `{file}.downloading` beside it, and a file with one is deleted and downloaded again at the next start; a download that stops early or doesn't match its `Content-Length` fails and leaves no file. Redirects are followed 5 deep at most, and a relative one is resolved. `--check` doesn't test a file that has a `.downloading` beside it. A short file left by 1.2.3 or earlier has no marker: delete it by hand
+- mappings: asking a second time to load a terminology file, or a version's concept maps (a second click, or another manager), goes to the task that is already queued or running: it started another
+- library: converting an R6 Bundle to R4 restores `Bundle.signature` when meta has more than one signature extension (the last that holds a Signature), and leaves an extension that doesn't hold a Signature on meta: it failed on that one
+
+### Tx Conformance Statement
+
+FHIRsmith v1.2.4 passed all 6839 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner
+
 ## [1.2.3] - 2026-12-24
 
 ### Changed
@@ -45,7 +139,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- tx: a terminology file whose download didn't finish is no longer opened as if it were whole. The server downloaded straight into `terminology-cache`, so a download that was stopped (the server killed or restarted, a start that timed out, a dropped connection) left a short file that every later start used: tx.fhir.org didn't start after upgrading to 1.2.2 (`database disk image is malformed`, from a partly downloaded 6 GB OMOP file). While a file downloads there is a `{file}.downloading` beside it, and a file with one is deleted and downloaded again at the next start; a download that stops early or doesn't match its `Content-Length` fails and leaves no file. A short file left by 1.2.2 or earlier has no marker: delete it by hand
 - tx: the test.fhir.org library (`configurations/test.fhir.org.yml`) names the sqlite-v2 OMOP file (`omop-20260829.db`). It still named the classic OMOP database, which 1.2.2 no longer reads, so the configuration check failed and test.fhir.org didn't start after upgrading
 
 ### Tx Conformance Statement
