@@ -865,6 +865,11 @@ function modulePanels() {
     [link('/ext-tracker', 'Extension Tracker')]);
   add('mappings', config.modules?.mappings?.enabled, 'search', 'Mappings', 'Code systems across their versions, and the mappings between them',
     [link('/mappings', 'Code Systems'), link('/mappings/maps', 'Concept Maps'), link('/mappings/proposals', 'Proposals')]);
+  // the tx module's view of an endpoint's content (modules.tx.view, tx/view/README.md): under that endpoint
+  const txView = config.modules?.tx?.enabled && config.modules.tx.view?.enabled
+    ? String(config.modules.tx.view.endpoint || (config.modules.tx.endpoints || []).find(e => String(e.fhirVersion || '').startsWith('5'))?.path || '').replace(/\/+$/, '') : '';
+  add('tx-view', !!txView, 'search', 'Terminology Browser', 'The terminology server\'s code systems, and the mappings between them',
+    [link(`${txView}/browse`, 'Code Systems'), link(`${txView}/browse/maps`, 'Concept Maps')]);
   add('testing', config.modules?.testing?.enabled, 'testing', 'Test Reports', 'TestReports submitted by TxTester and other test tools',
     [link('/testing', 'Test Reports'), link('/testing/summary', 'Summary'), link('/testing/openapi', 'API')]);
   if (config.modules?.tester?.enabled) {

@@ -24,6 +24,7 @@ const SERVER_STARTED = new Date(Date.now() - process.uptime() * 1000);
 const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
+const { VIEW_SEGMENT } = require('./view/browser');
 const fs = require('fs');
 const Logger = require('../library/server/logger');
 const { addPreBodyCheck } = require('../library/server/pre-body');
@@ -881,6 +882,55 @@ class TXModule {
 
     // Self-test: verify metadata generation works for each endpoint before accepting traffic
     await this.selfTest();
+    await this.startView(config);
+  }
+
+  /**
+   * The view of this server's content (modules.tx.view, tx/view/browser.js): the code systems
+   * and concept maps an endpoint has loaded, copied into a SQLite file in the background
+   * (tx/view/view.js) and browsed at <endpoint>/browse. Not on a tx-worker: one process builds
+   * the file, the master, and the front door sends those pages to it (cluster.js classify)
+   * @param {Object} config - modules.tx; view: { enabled, endpoint, file, maxClosurePerConcept }
+   */
+  /**
+   * The path of the endpoint that has the view (modules.tx.view): the one its endpoint setting
+   * names, or the first R5 one
+   * @param {Object} config - modules.tx
+   * @returns {string|null} null: no view (not enabled, a tx-worker, or no such endpoint: startView says)
+   */
+  static viewEndpointPath(config) {
+    const settings = config && config.view;
+    if (!settings || !settings.enabled || config.clusterRole === 'tx-worker') {
+      return null;
+    }
+    const trim = (p) => String(p || '').replace(/\/+$/, '');
+    const endpoint = settings.endpoint ? (config.endpoints || []).find(e => trim(e.path) === trim(settings.endpoint))
+      : (config.endpoints || []).find(e => String(e.fhirVersion || '').startsWith('5'));
+    return endpoint ? trim(endpoint.path) : null;
+  }
+
+  async startView(config) {
+    const settings = config.view;
+    if (!settings || !settings.enabled || config.clusterRole === 'tx-worker') {
+      return;
+    }
+    const trim = (p) => String(p || '').replace(/\/+$/, '');
+    const endpoint = settings.endpoint
+      ? this.endpoints.find(e => trim(e.path) === trim(settings.endpoint))
+      : this.endpoints.find(e => String(e.fhirVersion || '').startsWith('5'));
+    if (!endpoint) {
+      throw new Error(settings.endpoint ? `modules.tx.view.endpoint is ${settings.endpoint}, but there is no tx endpoint there`
+        : 'modules.tx.view needs an R5 tx endpoint (or its endpoint setting to name one)');
+    }
+    if (!String(endpoint.fhirVersion || '').startsWith('5')) {
+      throw new Error(`modules.tx.view.endpoint is ${endpoint.path}, a FHIR ${endpoint.fhirVersion} endpoint: it must be an R5 one`);
+    }
+    const { TxContentBrowser } = require('./view/browser');
+    const view = new TxContentBrowser(this.log);
+    await view.start({ endpoint: trim(endpoint.path), file: settings.file, maxClosurePerConcept: settings.maxClosurePerConcept }, () => endpoint.provider || null);
+    // (the endpoint's own router hands <endpoint>/browse to it: setupEndpoint)
+    this.view = view;
+    this.viewEndpoint = endpoint;
   }
 
   /**
@@ -1638,6 +1688,12 @@ class TXModule {
       }
       return next(err);
     });
+
+    // the view of this endpoint's content (modules.tx.view, startView), when it is the endpoint
+    // that has it: pages of their own, not the endpoint's resources (the view starts later)
+    if (TXModule.viewEndpointPath(this.config) === endpointPath.replace(/\/+$/, '')) {
+      app.use(`${endpointPath}/${VIEW_SEGMENT}`, (req, res, next) => (this.view ? this.view.router(req, res, next) : next()));
+    }
 
     // Register the router with the app
     app.use(endpointPath, router);
@@ -2654,6 +2710,10 @@ class TXModule {
     if (this.syndicationStore) {
       // let an induction in progress finish, so the store isn't left with a half-copied file
       await this.syndicationStore.whenIdle();
+    }
+    if (this.view) {
+      await this.view.shutdown();
+      this.view = null;
     }
     // Clean up any resources if needed
     await this.library.close();

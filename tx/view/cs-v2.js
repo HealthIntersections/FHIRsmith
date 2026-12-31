@@ -39,14 +39,14 @@
  *     rows to the second), as the tx server serves them (tx/sqlite-v2/implicit-resources.js)
  * Each has the file's version, so each version loaded brings its own.
  *
- * @module mappings/cs-v2
+ * @module tx/view/cs-v2
  */
 
 const path = require('path');
-const Database = require('../library/sql/better-sqlite3');
-const { VersionUtilities } = require('../library/fhir/version-utilities');
-const { mapRelationship } = require('../tx/sqlite-v2/implicit-resources');
-const N = require('../tx/sqlite-v2/implicit-map-names');
+const Database = require('../../library/sql/better-sqlite3');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
+const { mapRelationship } = require('../sqlite-v2/implicit-resources');
+const N = require('../sqlite-v2/implicit-map-names');
 
 const FORMAT = 'tx-terminology/1';
 const SNOMED = 'http://snomed.info/sct';

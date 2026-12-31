@@ -381,6 +381,11 @@
     "tx": {
       "enabled": false,
       "librarySource": "/absolute/path/to/library.yml",
+      // a browser for the code systems and concept maps an endpoint has loaded, at
+      // <endpoint>/browse: a SQLite copy built in the background after the server starts
+      // ("file"; default tx-view/view.db in the data directory), from "endpoint" (default: the
+      // first R5 one). See tx/view/README.md
+      // "view": { "enabled": true },
       // publish the library source above at <endpoint>/library, so users can see what this
       // server actually loads. One URL, content negotiated: a browser gets a formatted page
       // (and a "Library" item in the tx nav bar), anything else gets the YAML file itself.

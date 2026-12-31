@@ -18,11 +18,11 @@
  * is what most code systems mean), the closure is built too; any other meaning keeps the edges
  * but has no closure.
  *
- * @module mappings/cs-content
+ * @module tx/view/cs-content
  */
 
-const { CodeSystem } = require('../tx/library/codesystem');
-const { CodeSystemXML } = require('../tx/xml/codesystem-xml');
+const { CodeSystem } = require('../library/codesystem');
+const { CodeSystemXML } = require('../xml/codesystem-xml');
 
 const MAX_CODE_LENGTH = 512;
 const FHIR_VERSIONS = ['R3', 'R4', 'R5'];

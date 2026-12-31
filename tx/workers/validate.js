@@ -995,6 +995,8 @@ class ValueSetChecker {
         const reasons = [];
         // the versions (or none) of the code system asked about, named by includes, that this server doesn't have
         const unknownIncludes = [];
+        // the same, for includes that list codes, none of them the code asked about: the code isn't in them
+        const notListedIncludes = [];
         const includes = rawIncludes.length > 1
           ? [...rawIncludes].sort((a, b) => {
             if (a.system === b.system && a.version && b.version) {
@@ -1025,8 +1027,16 @@ class ValueSetChecker {
               // the includes are a union, so go on to the rest (as core's inComponent does), and
               // only say the code system is unknown if none of them has the code (below), so the
               // answer doesn't depend on the order of the includes
-              if (!this.params.membershipOnly) {
-                unknownIncludes.push(v);
+              // ...unless the include only lists codes, and the code isn't one of them: then it isn't
+              // in this include, whatever the code system would say. The code system is still
+              // reported as unknown, but it's not why the code isn't in the value set. A code that
+              // differs from a listed one only by case might be that code: only the code system
+              // says whether its codes are case sensitive
+              const listed = this.listedWithoutCodeSystem(cc, code);
+              if (listed === false) {
+                notListedIncludes.push(v);
+              } else if (!this.params.membershipOnly) {
+                unknownIncludes.push(typeof listed === 'string' ? { version: v, listedAs: listed } : { version: v });
                 result = null;
               }
               continue;
@@ -1127,7 +1137,10 @@ class ValueSetChecker {
           }
         }
         if (result !== true) {
-          for (const v of unknownIncludes) {
+          for (const u of unknownIncludes) {
+            await this.reportUnknownIncludeSystem(path, system, u.version, op, unknownSystems, messages, code, u.listedAs);
+          }
+          for (const v of notListedIncludes) {
             await this.reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages);
           }
           for (const r of reasons) {
@@ -1409,6 +1422,12 @@ class ValueSetChecker {
           op.addIssue(new Issue('warning', 'not-found', path, null, m, 'vs-invalid'));
         } else if (c.display && list.designations.length > 0) {
           await this.checkDisplays(list, defLang, c, msg, op, path);
+        } else if (c.display && contentMode.value === 'complete') {
+          // a code with no display or designation at all: the display given is none of its
+          // displays, so it is as wrong as any other wrong display
+          const m = this.worker.i18n.translate('NO_KNOWN_DISPLAY_NONE', this.params.HTTPLanguages, [c.display, c.system, c.code]);
+          msg(m);
+          op.addIssue(new Issue(this.displaySeverity(list.source, this.dispWarning()), 'invalid', addToPath(path, 'display'), 'NO_KNOWN_DISPLAY_NONE', m, 'invalid-display'));
         }
         await this.checkCodingExtensions(csd, c, path, op, msg);
         await this.checkCodeIssues(csd, c, path, op, msg);
@@ -1493,7 +1512,11 @@ class ValueSetChecker {
               if (bAdd) {
                 op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), mid, m, 'not-found'));
               }
-              msg(m);
+              // (not when check has already said more about it: that the value set lists the code
+              // in another case - see reportUnknownIncludeSystem)
+              if (bAdd || !this.saidUnknownCase(op, addToPath(path, 'system'))) {
+                msg(m);
+              }
               cause.value = 'not-found';
             }
           }
@@ -2378,6 +2401,17 @@ class ValueSetChecker {
       } else {
         this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
       }
+      // what a filter selects depends on all of the code system. A fragment can show that the
+      // filter selects a code, but not that it doesn't: the rest of the code system might put the
+      // code there. So it isn't reported as outside the value set (a list of codes is different:
+      // a code that isn't listed isn't in it, whatever the code system has)
+      if (role === 'in' && cs.contentMode() !== 'complete' && !hasConcepts(cset)) {
+        if (!this.params.membershipOnly) {
+          const m = this.worker.i18n.translate('VALUESET_FILTER_FRAGMENT', this.params.HTTPLanguages, [code, this.filterSummary(cset), cs.system()]);
+          op.addIssue(new Issue('warning', 'informational', addToPath(path, 'code'), 'VALUESET_FILTER_FRAGMENT', m, 'code-comment'));
+        }
+        return true;
+      }
     }
     return result;
   }
@@ -2532,13 +2566,59 @@ class ValueSetChecker {
   }
 
   /**
+   * Whether a code is one of those an include lists, for an include whose code system this server
+   * doesn't have. Only for an include that lists its codes and has no filters: for any other, the
+   * code system decides what is in it.
+   * @returns {boolean|string|null} true: it is listed. false: it isn't. A string: the code the
+   *   include lists that differs from it only by case - whether they are the same code depends on
+   *   whether the code system is case sensitive, which isn't known. null: can't be said
+   */
+  listedWithoutCodeSystem(cc, code) {
+    if (!cc || !code || storedList(cc) || !cc.concept || cc.concept.length === 0 || (cc.filter && cc.filter.length > 0)) {
+      return null;
+    }
+    const s = String(code);
+    for (const c of listedIn(cc.concept, s)) {
+      if (c) {
+        return true;
+      }
+    }
+    for (const c of listedInAnyCase(cc.concept, s)) {
+      if (c && c.code) {
+        return c.code;
+      }
+    }
+    return false;
+  }
+
+  /** Whether the outcome already says, at this path, that the value set lists the code in another case */
+  saidUnknownCase(op, path) {
+    for (const iss of op.jsonObj.issue || []) {
+      const mid = (iss.extension || []).find(e => e.url === 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id');
+      if (mid && mid.valueString === 'UNKNOWN_CODESYSTEM_CASE' && (iss.expression || []).includes(path)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Say that an include names a code system (version v, or none) that this server doesn't have, so
    * whether the code is in the value set can't be said (unless it is in another include: see check)
    */
-  async reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages) {
+  async reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages, code = null, listedAs = null) {
     let bAdd = true;
     let msg, mid, vn;
-    if (!v) {
+    if (listedAs) {
+      // the include lists the code in another case (see listedWithoutCodeSystem)
+      vn = v ? system + '|' + v : system;
+      mid = 'UNKNOWN_CODESYSTEM_CASE';
+      msg = this.worker.i18n.translate(mid, this.params.HTTPLanguages, [vn, code, listedAs, this.valueSet.vurlOrMsg]);
+      bAdd = !unknownSystems.has(vn);
+      if (bAdd) {
+        unknownSystems.add(vn);
+      }
+    } else if (!v) {
       msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM', this.params.HTTPLanguages, [system]);
       unknownSystems.add(system);
       mid = 'UNKNOWN_CODESYSTEM';

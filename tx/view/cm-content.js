@@ -17,11 +17,11 @@
  * source and sourceVersion). A source code that appears in more than one element of a group is
  * one element, with the targets of all of them: an element is the unit of editing.
  *
- * @module mappings/cm-content
+ * @module tx/view/cm-content
  */
 
-const { conceptMapToR5 } = require('../tx/xversion/xv-conceptmap');
-const { ConceptMapXML } = require('../tx/xml/conceptmap-xml');
+const { conceptMapToR5 } = require('../xversion/xv-conceptmap');
+const { ConceptMapXML } = require('../xml/conceptmap-xml');
 const { FHIR_VERSIONS, MAX_CODE_LENGTH } = require('./cs-content');
 
 const RELATIONSHIPS = ['related-to', 'equivalent', 'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'];
