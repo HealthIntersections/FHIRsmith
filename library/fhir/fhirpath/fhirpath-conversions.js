@@ -20,7 +20,7 @@ const { Element } = require('../element-model');
 const { BigDecimal, RoundingMode } = require('../../utils/big-decimal');
 const { DateType, DateTimeType, TimeType, DateTimeUtil, TemporalPrecision } = require('./date-time');
 const { FHIR_TYPES_STRING } = require('./fhirpath-execute');
-const { makeQuantity, isDecimal, isNormalSizeDecimal, MAX_DECIMAL_SIZE, UCUM } = require('./fhirpath-operators');
+const { makeQuantity, isNormalSizeDecimal, MAX_DECIMAL_SIZE, UCUM } = require('./fhirpath-operators');
 const { isInteger, parseJavaInt } = require('./fhirpath-strings');
 
 /** The FHIR types that are instances of each of Java's generated classes */
@@ -38,6 +38,111 @@ const JAVA_CLASSES = {
 const javaInstanceOf = (item, cls) => JAVA_CLASSES[cls].includes(item.fhirType());
 
 const NUMBER_TYPES = ['integer', 'decimal', 'unsignedInt', 'positiveInt'];
+const INTEGER_TYPES = ['integer', 'unsignedInt', 'positiveInt'];
+
+/** The integer that the text is, or null if it isn't one that fits an Integer (Java's asInt) */
+function asInt(s) {
+  try {
+    return s == null ? null : parseJavaInt(s);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Whether the text is an integer as FHIRPath writes one: an optional sign, and digits (0-9 only) */
+function isIntegerText(s) {
+  return isNumberText(s, false);
+}
+
+/** Whether the text is a decimal as FHIRPath writes one: an optional sign, digits, and optionally . and digits. No exponent */
+function isDecimalText(s) {
+  return isNumberText(s, true);
+}
+
+function isNumberText(s, fraction) {
+  if (s == null) {
+    return false;
+  }
+  const digit = (i) => s.charAt(i) >= '0' && s.charAt(i) <= '9';
+  let i = s.startsWith('+') || s.startsWith('-') ? 1 : 0;
+  let digits = 0;
+  while (i < s.length && digit(i)) {
+    i++;
+    digits++;
+  }
+  if (digits === 0) {
+    return false;
+  }
+  if (fraction && i < s.length && s.charAt(i) === '.') {
+    i++;
+    digits = 0;
+    while (i < s.length && digit(i)) {
+      i++;
+      digits++;
+    }
+    if (digits === 0) {
+      return false;
+    }
+  }
+  return i === s.length;
+}
+
+/** What toBoolean() makes of a string (the table in the specification), or null */
+function stringToBoolean(s) {
+  if (s == null) {
+    return null;
+  }
+  const v = s.toLowerCase();
+  if (['true', 't', 'yes', 'y', '1', '1.0'].includes(v)) {
+    return true;
+  } else if (['false', 'f', 'no', 'n', '0', '0.0'].includes(v)) {
+    return false;
+  }
+  return null;
+}
+
+/**
+ * The item as the System value of its type (Java's asSystemPrimitive, which makes one of the classes
+ * that the conversion functions test for), so that a value in a resource is converted as a literal of
+ * its type is: a uri is a String, an instant is a DateTime. Anything else - a value that isn't one of
+ * its type, a decimal too big to work with - is returned as it is
+ */
+function asSystemPrimitive(item) {
+  if (item == null || item.isSystem() || !item.isPrimitive() || item.primitiveValue() == null) {
+    return item;
+  }
+  const v = item.primitiveValue();
+  const t = item.fhirType();
+  try {
+    if (t === 'boolean') {
+      return v === 'true' || v === 'false' ? Element.system('Boolean', v === 'true') : item;
+    } else if (INTEGER_TYPES.includes(t)) {
+      return Element.system('Integer', parseJavaInt(v));
+    } else if (t === 'decimal') {
+      return isNormalSizeDecimal(v) ? Element.system('Decimal', BigDecimal.parse(v), v) : item;
+    } else if (t === 'date') {
+      return Element.system('Date', new DateType(v));
+    } else if (t === 'dateTime' || t === 'instant') {
+      return Element.system('DateTime', new DateTimeType(v));
+    } else if (t === 'time') {
+      return Element.system('Time', new TimeType(v));
+    } else if (FHIR_TYPES_STRING.includes(t)) {
+      return Element.system('String', v);
+    }
+  } catch (e) {
+    // not a value of its type: left as it is
+  }
+  return item;
+}
+
+/** The focus of a conversion function, with a single item as asSystemPrimitive() has it */
+function asSystemPrimitives(focus) {
+  if (focus.length !== 1) {
+    return focus;
+  }
+  const item = asSystemPrimitive(focus[0]);
+  return item === focus[0] ? focus : [item];
+}
 
 /** As RegexConstants.DATE_TIME_REGEX (a whole string) */
 const DATE_TIME_REGEX = new RegExp('^([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)(-(0[1-9]|1[0-2])(-(0[1-9]|[1-2][0-9]|3[0-1])'
@@ -261,10 +366,10 @@ function parseQuantityString(s) {
   if (s.includes(' ')) {
     const v = s.substring(0, s.indexOf(' ')).trim();
     s = s.substring(s.indexOf(' ')).trim();
-    if (!isDecimal(v, false) || !isNormalSizeDecimal(v)) {
+    if (!isDecimalText(v) || !isNormalSizeDecimal(v)) {
       return null;
     }
-    if (s.startsWith('\'') && s.endsWith('\'')) {
+    if (s.length >= 2 && s.startsWith('\'') && s.endsWith('\'')) {
       const u = s.substring(1, s.length - 1);
       return ucum(v, u, u);
     }
@@ -278,7 +383,7 @@ function parseQuantityString(s) {
       second: 's', seconds: 's', millisecond: 'ms', milliseconds: 'ms' }[s];
     return code ? ucum(v, code, s) : null;
   }
-  if (isDecimal(s, true) && isNormalSizeDecimal(s)) {
+  if (isDecimalText(s) && isNormalSizeDecimal(s)) {
     return ucum(s, '1', '1');
   }
   return null;
@@ -317,6 +422,7 @@ const methods = {
   // ---- conversions ----------------------------------------------------------------------------
 
   funcToBoolean(context, focus) {
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return [];
     }
@@ -330,13 +436,17 @@ const methods = {
       const d = BigDecimal.parse(item.primitiveValue());
       return d.compareTo(BigDecimal.ZERO) === 0 ? this.makeBoolean(false) : d.compareTo(BigDecimal.ONE) === 0 ? this.makeBoolean(true) : [];
     } else if (javaInstanceOf(item, 'StringType')) {
-      const v = (item.primitiveValue() || '').toLowerCase();
-      return v === 'true' ? this.makeBoolean(true) : v === 'false' ? this.makeBoolean(false) : [];
+      const bv = stringToBoolean(item.primitiveValue());
+      return bv == null ? [] : this.makeBoolean(bv);
     }
     return [];
   },
 
   funcConvertsToBoolean(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -351,16 +461,17 @@ const methods = {
       return this.makeBoolean(true);
     } else if (javaInstanceOf(item, 'StringType')) {
       const s = this.convertItemToString(item);
-      return this.makeBoolean(s != null && ['true', 'false'].includes(s.toLowerCase()));
+      return this.makeBoolean(stringToBoolean(s) != null);
     }
     return this.makeBoolean(false);
   },
 
   funcToInteger(context, focus) {
     const s = this.convertToString(focus);
-    if (isInteger(s)) {
-      // through int, so that the value is normalised: '-0' is 0, '007' is 7
-      return [Element.system('Integer', Number(s) || 0)];
+    if (isIntegerText(s)) {
+      // through int, so that the value is normalised: '-0' is 0, '007' is 7 (too big for an Integer: no result)
+      const i = asInt(s);
+      return i == null ? [] : [Element.system('Integer', i || 0)];
     } else if (s === 'true') {
       return [Element.system('Integer', 1)];
     } else if (s === 'false') {
@@ -370,6 +481,10 @@ const methods = {
   },
 
   funcConvertsToInteger(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -377,7 +492,8 @@ const methods = {
     if (javaInstanceOf(item, 'IntegerType') || javaInstanceOf(item, 'BooleanType')) {
       return this.makeBoolean(true);
     } else if (javaInstanceOf(item, 'StringType')) {
-      return this.makeBoolean(isInteger(this.convertItemToString(item)));
+      const s = this.convertItemToString(item);
+      return this.makeBoolean(isIntegerText(s) && asInt(s) != null);
     }
     return this.makeBoolean(false);
   },
@@ -385,7 +501,7 @@ const methods = {
   funcToDecimal(context, focus) {
     const s = this.convertToString(focus);
     const result = [];
-    if (isDecimal(s, true) && isNormalSizeDecimal(s)) {
+    if (isDecimalText(s) && isNormalSizeDecimal(s)) {
       result.push(decimalOf(s));
     }
     if (s === 'true') {
@@ -398,6 +514,10 @@ const methods = {
   },
 
   funcConvertsToDecimal(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -406,7 +526,7 @@ const methods = {
       return this.makeBoolean(true);
     } else if (javaInstanceOf(item, 'StringType')) {
       const s = this.convertItemToString(item);
-      return this.makeBoolean(isDecimal(s, true) && isNormalSizeDecimal(s));
+      return this.makeBoolean(isDecimalText(s) && isNormalSizeDecimal(s));
     }
     return this.makeBoolean(false);
   },
@@ -429,6 +549,10 @@ const methods = {
   },
 
   funcConvertsToString(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -436,6 +560,7 @@ const methods = {
   },
 
   funcToQuantity(context, focus) {
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return [];
     }
@@ -453,6 +578,10 @@ const methods = {
   },
 
   funcConvertsToQuantity(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -466,6 +595,7 @@ const methods = {
   },
 
   funcToDateTime(context, focus, exp) {
+    focus = asSystemPrimitives(focus);
     if (focus.length > 1) {
       throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'toDateTime', focus.length);
     }
@@ -491,6 +621,10 @@ const methods = {
   },
 
   funcConvertsToDateTime(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -518,6 +652,10 @@ const methods = {
   },
 
   funcConvertsToDate(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     return this.makeBoolean(focus.length === 1 && asFHIRPathDate(focus[0]) != null);
   },
 
@@ -527,6 +665,10 @@ const methods = {
   },
 
   funcConvertsToTime(context, focus) {
+    if (focus.length === 0) {
+      return []; // nothing to convert: empty
+    }
+    focus = asSystemPrimitives(focus);
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
@@ -589,6 +731,11 @@ const methods = {
       return [];
     }
     if (NUMBER_TYPES.includes(base.fhirType())) {
+      const whole = INTEGER_TYPES.includes(base.fhirType()) ? asInt(base.primitiveValue()) : null;
+      if (whole != null && whole !== -2147483648) {
+        // the absolute value of an Integer is an Integer
+        return [Element.system('Integer', Math.abs(whole))];
+      }
       const r = decimalOfDouble(Math.abs(parseDouble(base.primitiveValue())));
       return r == null ? [] : [r];
     } else if (base.fhirType() === 'Quantity') {
@@ -618,8 +765,8 @@ const methods = {
     return this.intFunction(context, focus, exp, 'floor', Math.floor);
   },
 
-  /** log and power: a double parameter too */
-  async doubleFunction2(context, focus, exp, name, fn) {
+  /** log and power: a double parameter too (whole: what to do instead when both are Integers) */
+  async doubleFunction2(context, focus, exp, name, fn, whole = null) {
     const base = this.mathFocus(context, focus, exp, name);
     if (base == null) {
       return [];
@@ -634,6 +781,12 @@ const methods = {
     if (n1.length !== 1) {
       throw this.makeException(context.frame, exp, 'FHIRPATH_WRONG_PARAM_TYPE', name, '0', 'Multiple Values', 'integer or decimal');
     }
+    if (whole != null) {
+      const res = whole(base, n1[0]);
+      if (res != null) {
+        return res;
+      }
+    }
     const r = decimalOfDouble(fn(parseDouble(base.primitiveValue()), parseDouble(n1[0].primitiveValue())));
     return r == null ? [] : [r];
   },
@@ -643,7 +796,16 @@ const methods = {
   },
 
   funcPower(context, focus, exp) {
-    return this.doubleFunction2(context, focus, exp, 'power', (d, e) => Math.pow(d, e));
+    return this.doubleFunction2(context, focus, exp, 'power', (d, e) => Math.pow(d, e), (base, n) => {
+      const whole = INTEGER_TYPES.includes(base.fhirType()) ? asInt(base.primitiveValue()) : null;
+      const wholeExp = INTEGER_TYPES.includes(n.fhirType()) ? asInt(n.primitiveValue()) : null;
+      if (whole == null || wholeExp == null || wholeExp < 0) {
+        return null;
+      }
+      // an Integer to the power of an Integer is an Integer (if it is too big for one: no result)
+      const v = BigInt(whole) ** BigInt(Math.min(wholeExp, 64));
+      return v >= -2147483648n && v <= 2147483647n ? [Element.system('Integer', Number(v))] : [];
+    });
   },
 
   funcTruncate(context, focus, exp) {
@@ -658,8 +820,9 @@ const methods = {
     if (s.includes('.')) {
       s = s.substring(0, s.indexOf('.'));
     }
-    // (as Java's IntegerType(String): the text is kept)
-    return [Element.system('Integer', parseJavaInt(s) || 0, s)];
+    // through int, so that the value is normalised: '-0' is 0 (too big for an Integer: no result)
+    const i = asInt(s);
+    return i == null ? [] : [Element.system('Integer', i || 0)];
   },
 
   async funcRound(context, focus, exp) {

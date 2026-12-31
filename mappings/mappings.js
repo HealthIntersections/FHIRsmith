@@ -32,16 +32,17 @@ const folders = require('../library/server/folder-setup');
 const { MappingsDatabase } = require('./db');
 const { migrate } = require('./schema');
 const { TaskManager, TASK_KINDS } = require('./tasks');
-const { CodeSystemStore, VISIBILITY, SEARCH_LIMIT } = require('./cs-store');
-const { parseResource, readCodeSystem, extractVersion, contentSource, FHIR_VERSIONS } = require('./cs-content');
-const { v2Source, readV2MapTitlesOffThread } = require('./cs-v2');
+const { CodeSystemStore, VISIBILITY } = require('../tx/view/cs-store');
+const { parseResource, readCodeSystem, extractVersion, contentSource, FHIR_VERSIONS } = require('../tx/view/cs-content');
+const { v2Source, readV2MapTitlesOffThread } = require('../tx/view/cs-v2');
 const { ServerFiles, safeName } = require('./server-files');
-const { ConceptMapStore } = require('./cm-store');
-const { parseMapResource, resourceTypeOf, readConceptMap, extractMap } = require('./cm-content');
+const { ConceptMapStore } = require('../tx/view/cm-store');
+const { parseMapResource, resourceTypeOf, readConceptMap, extractMap } = require('../tx/view/cm-content');
 const { parsePackageRef, isGzip, unpack, fetchPackage, readPackage, DEFAULT_PACKAGE_SERVERS } = require('./packages');
-const pages = require('./pages');
+const pages = require('../tx/view/pages');
 const { Proposals, ROLE_EDITOR } = require('./proposals');
 const { Scores } = require('./scores');
+const { TerminologyBrowser } = require('../tx/view/browser');
 
 const MODULE = 'mappings';
 const TEMPLATE = 'mappings';
@@ -107,8 +108,9 @@ async function bodyToFile(req, target, limit) {
   return size;
 }
 
-class MappingsModule {
+class MappingsModule extends TerminologyBrowser {
   constructor(stats) {
+    super();
     this.stats = stats;
     this.router = express.Router();
     this.log = require('../library/server/logger').getInstance().child({ module: MODULE });
@@ -163,11 +165,7 @@ class MappingsModule {
     this.tasks.register(TASK_LOAD_PACKAGE, { run: (task, ctx) => this.scoreUpload(task, this.runLoadPackage(task, ctx)), abandoned: (task) => this.abandonedLoad(task) });
     this.tasks.register(TASK_LOAD_FILE_MAPS, { run: (task, ctx) => this.runLoadFileMaps(task, ctx), abandoned: (task) => this.abandonedLoadFile(task) });
 
-    htmlServer.loadTemplate(TEMPLATE, path.join(__dirname, 'mappings-template.html'));
-    // the template's own asset links: the mappings assets' version (pages.ASSET_VERSION), not the server's
-    if (htmlServer.templates && htmlServer.templates.has(TEMPLATE)) {
-      htmlServer.templates.set(TEMPLATE, htmlServer.templates.get(TEMPLATE).split('?v=[%ver%]').join(`?v=${pages.ASSET_VERSION}`));
-    }
+    this.loadTemplate();
     auth.defineRoles(MODULE, [{
       role: ROLE_MANAGER, label: 'Manager',
       description: 'upload code system versions and manage code systems',
@@ -197,6 +195,14 @@ class MappingsModule {
     this.dbSizeTimer = setInterval(() => this.refreshDbSize(), DB_SIZE_MS);
     this.dbSizeTimer.unref();
     this.log.info('mappings: ready');
+  }
+
+  loadTemplate() {
+    htmlServer.loadTemplate(TEMPLATE, path.join(__dirname, 'mappings-template.html'));
+    // the template's own asset links: the mappings assets' version (pages.ASSET_VERSION), not the server's
+    if (htmlServer.templates && htmlServer.templates.has(TEMPLATE)) {
+      htmlServer.templates.set(TEMPLATE, htmlServer.templates.get(TEMPLATE).split('?v=[%ver%]').join(`?v=${pages.ASSET_VERSION}`));
+    }
   }
 
   /**
@@ -294,15 +300,6 @@ class MappingsModule {
     return done;
   }
 
-  /**
-   * Read the database's size, for the pages' footer, in the background: a failure is logged, and
-   * the footer keeps what it had
-   */
-  refreshDbSize() {
-    this.db.size().then((bytes) => {
-      this.dbSize = bytes;
-    }, (e) => this.log.warn(`mappings: reading the database's size: ${e.message}`));
-  }
 
   async shutdown() {
     if (this.dbSizeTimer) {
@@ -337,6 +334,32 @@ class MappingsModule {
       }
     }
     this.lineList = [...seen.values()];
+  }
+
+  // ---- what the pages (tx/view/browser.js TerminologyBrowser) ask ----
+
+  get template() {
+    return TEMPLATE;
+  }
+
+  currentUser(req) {
+    return auth.currentUser(req);
+  }
+
+  authGroups() {
+    return auth.groups();
+  }
+
+  canPropose(user) {
+    return !!user;
+  }
+
+  hasProposals() {
+    return true;
+  }
+
+  decorate(html, req) {
+    return this.withNavScore(html, req);
   }
 
   // ---- who may do what ----
@@ -434,6 +457,8 @@ class MappingsModule {
     const form = express.urlencoded({ extended: false, limit: '64kb' });
 
     r.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '1h' }));
+    // (the pages' own style sheet and scripts are with them: tx/view/assets)
+    r.use('/assets', express.static(path.join(__dirname, '..', 'tx', 'view', 'assets'), { maxAge: '1h' }));
     r.use(auth.session);
     // the score totals, read again when old (other processes award points too: scores.js)
     r.use(async (req, res, next) => {
@@ -475,33 +500,9 @@ class MappingsModule {
     r.post('/cs/:line/versions/:version/file-maps', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.loadVersionFileMaps));
   }
 
-  /**
-   * @param {string} content
-   * @param {{status?: number, contextLink?: string, refresh?: boolean, heading?: string}} options -
-   *   heading: HTML that goes on the title's line
-   */
-  render(res, title, content, { status = 200, contextLink = '', refresh = false, heading = '' } = {}) {
-    const processingTime = res.locals.mappingsStart ? Date.now() - res.locals.mappingsStart : 0;
-    let html = htmlServer.renderPage(TEMPLATE, title, content, { contextLink, processingTime });
-    html = this.withNavScore(html, res.req);
-    html = this.withDbSize(html);
-    // the template's marker follows its </h2>, which the (escaped) title can't produce, and comes
-    // before the content; a function, so $ in the heading is taken literally
-    html = html.replace('</h2>[%mappings-heading%]', () => '</h2>' + heading);
-    if (refresh) {
-      html = html.replace('</head>', '<meta http-equiv="refresh" content="3"></head>');
-    }
-    res.status(status).type('html').send(html);
-  }
 
-  /**
-   * The footer's database size (the template's marker is in a span of its own, which escaped
-   * content can't produce): nothing while it isn't known
-   */
-  withDbSize(html) {
-    const text = this.dbSize === null || this.dbSize === undefined ? '' : ` &nbsp;|&nbsp; Database: ${pages.size(this.dbSize)}`;
-    return html.replace('<span id="mappings-db">[%mappings-db%]</span>', () => text);
-  }
+
+
 
   /**
    * The navbar's user name ([%account%]), followed by their score when it is above 0, linked to
@@ -543,12 +544,9 @@ class MappingsModule {
     }
     const history = await this.scores.history(user.id);
     const total = await this.scores.currentTotal(user.id);
-    this.render(res, 'Your Score', pages.scorePage(this.userName(user.id, user.login), total, history), { contextLink: this.navFor(user) });
+    this.render(res, 'Your Score', pages.scorePage(this.userName(user.id, user.login), total, history, require('./scores')), { contextLink: this.navFor(user) });
   }
 
-  sendError(res, status, message) {
-    this.render(res, 'Error', `<p class="mappings-hint">${require('escape-html')(message)}</p>`, { status });
-  }
 
   /** The navigation links for what the user can do */
   navFor(user) {
@@ -566,125 +564,14 @@ class MappingsModule {
     return links.map(([href, text]) => ` &nbsp;|&nbsp; <a href="${href}" style="color: gold">${text}</a>`).join('');
   }
 
-  /** The line a request names, if the user may see it (else answers the request and returns null) */
-  async lineFor(req, res, { fragment = false } = {}) {
-    const id = Number(req.params.line);
-    const line = Number.isInteger(id) && id > 0 ? await this.store.line(id) : null;
-    const user = auth.currentUser(req);
-    if (!line || !this.canView(user, line)) {
-      // a code system someone may not see is as unknown as one that doesn't exist
-      if (fragment) {
-        res.status(404).type('text').send('No such code system');
-      } else {
-        this.sendError(res, 404, 'No such code system');
-      }
-      return null;
-    }
-    return { line, user };
-  }
 
-  /** A code's details, and the map elements that use it (as their source, or a target) */
-  async codeDetail(line, s, user) {
-    const detail = await this.store.codeDetail(line.line_id, s.code, s.version || null);
-    if (detail) {
-      detail.mappings = await this.maps.codeMappings(line.line_id, s.code, {
-        canView: (l) => this.canView(user, l), canViewMap: (m, owners) => this.canViewMap(user, m, owners),
-        // (the ancestors: in the version shown, when it has an is-a hierarchy and the code)
-        versionId: detail.facts && detail.version.is_a ? detail.version.version_id : null,
-        // (the maps a terminology file defined: the version shown's)
-        shownVersionId: detail.version ? detail.version.version_id : null
-      });
-    }
-    return detail;
-  }
 
-  async home(req, res) {
-    const user = auth.currentUser(req);
-    const lines = (await this.store.lines()).filter(l => this.canView(user, l));
-    // how many of the maps the user may see go from (source) and to (target) each code system
-    const visible = new Set((await this.visibleMaps(user)).map(m => m.map_id));
-    const from = new Map();
-    const to = new Map();
-    for (const r of await this.maps.mapLines()) {
-      if (visible.has(r.map_id)) {
-        const by = r.side === 'source' ? from : to;
-        if (!by.has(r.line_id)) {
-          by.set(r.line_id, new Set());
-        }
-        by.get(r.line_id).add(r.map_id);
-      }
-    }
-    for (const l of lines) {
-      l.maps_from = from.has(l.line_id) ? from.get(l.line_id).size : 0;
-      l.maps_to = to.has(l.line_id) ? to.get(l.line_id).size : 0;
-      l.map_count = new Set([...(from.get(l.line_id) || []), ...(to.get(l.line_id) || [])]).size;
-    }
-    this.render(res, 'Code Systems', pages.homePage(lines, { canUpload: this.isManager(user), isManagerOf: (uri) => this.isManager(user, uri) }),
-      { contextLink: this.navFor(user) });
-  }
 
-  searchParams(req) {
-    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
-    const all = req.query.all === '1';
-    const version = /^\d+$/.test(String(req.query.version || '')) ? String(req.query.version) : '';
-    const code = typeof req.query.code === 'string' ? req.query.code.slice(0, 512) : '';
-    // focus: search within this code's descendants (or ancestors)
-    const focus = typeof req.query.focus === 'string' ? req.query.focus.slice(0, 512) : '';
-    const axis = req.query.axis === 'ancestors' ? 'ancestors' : 'descendants';
-    return { q, all, version, code, focus, axis };
-  }
 
-  /** The search on the left: within the focus if there is one */
-  async runSearch(line, s) {
-    if (!s.focus) {
-      return { focus: null, results: await this.store.search(line.line_id, s.q, { all: s.all }) };
-    }
-    return this.store.searchWithin(line.line_id, s.q, { focus: s.focus, axis: s.axis, versionId: s.version || null });
-  }
 
-  /** The search results on the left, with how many mappings each code has (in the maps the user may see) */
-  async resultsHtml(line, s, searched, user) {
-    const counts = await this.maps.codeMappingCounts(line.line_id, searched.results.map(r => r.code), {
-      canViewMap: (m, owners) => this.canViewMap(user, m, owners), shownVersionId: s.version ? Number(s.version) : null
-    });
-    return pages.resultsFragment(line.line_id, searched.results, { ...s, focusInfo: searched.focus, mappingCounts: counts }, SEARCH_LIMIT);
-  }
 
-  async browse(req, res) {
-    const found = await this.lineFor(req, res);
-    if (!found) {
-      return;
-    }
-    const { line, user } = found;
-    const s = this.searchParams(req);
-    const versions = await this.store.versions(line.line_id);
-    const searched = await this.runSearch(line, s);
-    const detail = s.code ? await this.codeDetail(line, s, user) : undefined;
-    this.render(res, line.title || line.uri, pages.browserPage(line, {
-      ...s,
-      resultsHtml: await this.resultsHtml(line, s, searched, user),
-      detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' : pages.detailFragment(detail, { ...s, canPropose: !!user })
-    }), { contextLink: this.navFor(user), heading: pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri) }) });
-  }
 
-  async searchFragment(req, res) {
-    const found = await this.lineFor(req, res, { fragment: true });
-    if (!found) {
-      return;
-    }
-    const s = this.searchParams(req);
-    res.type('html').send(await this.resultsHtml(found.line, s, await this.runSearch(found.line, s), found.user));
-  }
 
-  async codeFragment(req, res) {
-    const found = await this.lineFor(req, res, { fragment: true });
-    if (!found) {
-      return;
-    }
-    const s = this.searchParams(req);
-    const detail = await this.codeDetail(found.line, s, found.user);
-    res.type('html').send(pages.detailFragment(detail, { ...s, canPropose: !!found.user }));
-  }
 
   async uploadPage(req, res) {
     this.render(res, 'Upload', pages.uploadPage({ csrf: res.locals._csrf, fhirVersions: FHIR_VERSIONS, editions: (await this.maps.snomedEditions()).filter(l => this.canView(req.user, l)),
@@ -1286,116 +1173,10 @@ class MappingsModule {
 
   // ---- maps ----
 
-  /** The ready maps the user may see */
-  async visibleMaps(user) {
-    const all = await this.maps.maps();
-    // the owners matter only for a private map that a terminology file didn't define, and only to
-    // someone logged in: theirs, all in one go
-    const owned = user ? all.filter(m => m.defined_by == null && m.visibility !== 'public' && m.visibility !== 'login').map(m => m.map_id) : [];
-    const owners = owned.length ? await this.maps.ownerIdsOf(owned) : new Map();
-    return all.filter(m => this.canViewMap(user, m, owners.get(m.map_id) || []));
-  }
 
-  /**
-   * The code systems each map is from and to, for the list: m.sources and m.targets, each
-   * [{uri, lines}] in the URIs' order, where lines are the code systems held here that the map's
-   * groups apply to on that side (their scope) and the user may see (none: the URI is all there is)
-   * @param {Object[]} maps
-   * @param {Array<{map_id: number, line_id: number, side: string}>} scoped - cm-store.js mapLines
-   */
-  async fillMapSystems(maps, scoped, user) {
-    const lines = new Map((await this.store.lines()).filter(l => this.canView(user, l)).map(l => [l.line_id, l]));
-    const sides = new Map(maps.map(m => [m.map_id, { source: new Map(), target: new Map() }]));
-    for (const g of await this.maps.mapSystems()) {
-      const s = sides.get(g.map_id);
-      for (const [side, uri] of s ? [['source', g.source_uri], ['target', g.target_uri]] : []) {
-        if (uri && !s[side].has(uri)) {
-          s[side].set(uri, []);
-        }
-      }
-    }
-    for (const r of scoped) {
-      const s = sides.get(r.map_id);
-      const line = lines.get(r.line_id);
-      const held = s && line && s[r.side] ? s[r.side].get(line.uri) : null;
-      if (held && !held.includes(line)) {
-        held.push(line);
-      }
-    }
-    const listOf = (side) => [...side.keys()].sort().map(uri => ({ uri, lines: side.get(uri).sort((a, b) => a.line_id - b.line_id) }));
-    for (const m of maps) {
-      m.sources = listOf(sides.get(m.map_id).source);
-      m.targets = listOf(sides.get(m.map_id).target);
-    }
-  }
 
-  async mapsList(req, res) {
-    const user = auth.currentUser(req);
-    let maps = await this.visibleMaps(user);
-    const scoped = await this.maps.mapLines();
-    // ?cs=<line>: the maps from or to a code system (&side=source: from it; target: to it)
-    let filter = null;
-    if (req.query && req.query.cs !== undefined) {
-      const lineId = Number(req.query.cs);
-      const line = Number.isInteger(lineId) && lineId > 0 ? await this.store.line(lineId) : null;
-      if (!line || !this.canView(user, line)) {
-        return this.sendError(res, 404, 'No such code system');
-      }
-      const side = req.query.side === 'source' || req.query.side === 'target' ? req.query.side : null;
-      const ids = new Set(scoped.filter(r => r.line_id === lineId && (!side || r.side === side)).map(r => r.map_id));
-      maps = maps.filter(m => ids.has(m.map_id));
-      filter = { line, side };
-    }
-    await this.fillMapSystems(maps, scoped, user);
-    this.render(res, 'Concept Maps', pages.mapsPage(maps, { canUpload: this.isMapper(user), filter }), { contextLink: this.navFor(user) });
-  }
 
-  /** The map a request names, and its owners, if the user may see it (else answers the request) */
-  async mapFor(req, res) {
-    const id = Number(req.params.map);
-    const map = Number.isInteger(id) && id > 0 ? await this.maps.map(id) : null;
-    const owners = map ? await this.maps.owners(map.map_id) : [];
-    const user = auth.currentUser(req);
-    if (!map || !this.canViewMap(user, map, owners)) {
-      this.sendError(res, 404, 'No such concept map');
-      return null;
-    }
-    return { map, owners, user };
-  }
 
-  async mapPage(req, res) {
-    const found = await this.mapFor(req, res);
-    if (!found) {
-      return;
-    }
-    const { map, owners, user } = found;
-    const groups = await this.maps.groups(map.map_id);
-    // only the code systems this user may see: they give the displays, and say which codes exist
-    for (const g of groups) {
-      g.scope.source = g.scope.source.filter(l => this.canView(user, l));
-      g.scope.target = g.scope.target.filter(l => this.canView(user, l));
-    }
-    const groupId = Number(req.query.group) || (groups[0] && groups[0].group_id);
-    const group = groups.find(g => g.group_id === groupId) || null;
-    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
-    const offset = /^\d+$/.test(String(req.query.offset || '')) ? Number(req.query.offset) : 0;
-    const elements = group ? await this.maps.elements(group, { q, offset, canView: (l) => this.canView(user, l) }) : null;
-    const definedBy = await this.maps.definedBy(map);
-    // (one a terminology file defined is read-only: no owners, no proposals)
-    const owns = !definedBy && this.ownsMap(user, owners);
-    // the groups that own it, with their names from the server's
-    const all = new Map(auth.groups().map(g => [g.id, g]));
-    const ownerGroups = owners.filter(o => o.auth_group_id).map(o => {
-      const g = all.get(o.auth_group_id);
-      return { id: o.auth_group_id, name: g ? g.name : `#${o.auth_group_id}`, enabled: !!g && g.enabled };
-    });
-    this.render(res, map.title || map.name || map.url, pages.mapPage(map, groups, {
-      group, elements, q, owners: this.withUserNames(owners.filter(o => !o.auth_group_id).map(o => ({ ...o, user_login: o.login }))),
-      ownerGroups, groupChoices: owns ? this.ownerGroupChoices(user).filter(g => !ownerGroups.some(o => o.id === g.id)) : [],
-      canDelete: owns, csrf: res.locals._csrf, canPropose: !!user && !definedBy,
-      definedBy: definedBy && this.canView(user, definedBy) ? definedBy : null, readOnly: !!definedBy
-    }), { contextLink: this.navFor(user) });
-  }
 
   /**
    * Whether a map is read-only because a terminology file defined it (it changes only with that

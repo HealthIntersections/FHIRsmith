@@ -230,6 +230,10 @@ const methods = {
     if (item.isPrimitive()) {
       return item.primitiveValue();
     }
+    if (item.type === 'System.ClassInfo') {
+      // the type, as it is written in an expression: namespace.name
+      return `${item.value.namespace}.${item.value.name}`;
+    }
     if (item.fhirType() === 'Quantity') {
       const q = require('./fhirpath-operators').makeQuantity(item);
       const v = q.value == null ? '' : decimalToString(q.value);
@@ -237,7 +241,11 @@ const methods = {
         'second', 'seconds', 'millisecond', 'milliseconds'].includes(q.unit) && (!q.system || q.system === 'http://unitsofmeasure.org')) {
         return `${v} ${q.unit}`;
       }
-      return q.system === 'http://unitsofmeasure.org' ? `${v} '${q.code}'` : String(item);
+      if (q.system === 'http://unitsofmeasure.org') {
+        return `${v} '${q.code}'`;
+      }
+      // not a FHIRPath Quantity (no UCUM code): its value, and its unit as text
+      return (v + (q.unit ? ' ' + q.unit : '')).trim();
     }
     return String(item);
   },
@@ -279,7 +287,10 @@ const methods = {
         if (atEntry && exp.name === '$this') {
           work.push(context.getThisItem());
         } else if (atEntry && exp.name === '$total') {
-          addAll(work, context.getTotal());
+          // (outside aggregate() there is no total: empty)
+          if (context.getTotal() != null) {
+            addAll(work, context.getTotal());
+          }
         } else if (atEntry && exp.name === '$index') {
           work.push(context.getIndex());
         } else {
@@ -523,7 +534,9 @@ const methods = {
           }
           return this.resolveConstantByName(context, v, mode, expr);
         } else if (v.startsWith('@')) {
-          return [this.processDateConstant(context, v.substring(1), expr)];
+          const date = this.processDateConstant(context, v.substring(1), expr);
+          // (a time that there isn't - @T25:00 - is no value: empty)
+          return date == null ? [] : [date];
         }
         throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONSTANT', v);
       }
@@ -569,7 +582,7 @@ const methods = {
     return (await resolve(this, context.appInfo, context.frame, mode === 'EXPLICIT' ? s.substring(1) : s, mode)) || [];
   },
 
-  /** A date, date-time or time literal (after the @) */
+  /** A date, date-time or time literal (after the @); null for a time that isn't a time of day */
   processDateConstant(context, value, expr) {
     let date = null;
     let time = null;
@@ -598,6 +611,9 @@ const methods = {
       if (i > -1) {
         tz = time.substring(i);
         time = time.substring(0, i);
+      }
+      if (!isTimeOfDay(time)) {
+        return null;
       }
       if (time.length === 2) {
         time = time + ':00:00';
@@ -741,6 +757,33 @@ const OPERATORS = {
   [Operation.Is]: 'opIs',
   [Operation.As]: 'opAs'
 };
+
+/**
+ * Whether the time part of a date/time literal (hh, hh:mm, hh:mm:ss or hh:mm:ss.fff) is a time of day:
+ * up to 23:59:59.999, or with 60 for the seconds (a leap second). What isn't in one of these forms is
+ * left to the caller, as before (Java's isTimeOfDay)
+ */
+function isTimeOfDay(time) {
+  const parts = time.split(':');
+  if (parts.length > 3) {
+    return true;
+  }
+  const max = [23, 59, 60]; // (60: a leap second, as FHIR allows in time, dateTime and instant)
+  for (let i = 0; i < parts.length; i++) {
+    let part = parts[i];
+    if (i === 2 && part.includes('.')) {
+      part = part.substring(0, part.indexOf('.'));
+    }
+    const digit = (ch) => ch >= '0' && ch <= '9';
+    if (part.length !== 2 || !digit(part.charAt(0)) || !digit(part.charAt(1))) {
+      return true;
+    }
+    if (Number(part) > max[i]) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** A decimal written out, unless it's too big to (then with an exponent), as Java's decimalToString */
 const decimalToString = (value) => (value.precision() < 1000 && Math.abs(value.scale()) < 1000 ? value.toPlainString() : value.toString());

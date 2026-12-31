@@ -435,12 +435,14 @@ const methods = {
   async funcMatches(context, focus, exp) {
     const swb = await this.stringParameter(context, exp);
     const sw = this.convertToString(swb);
-    if (focus.length === 0 || swb.length === 0) {
+    if (focus.length === 0 || swb.length === 0 || noString(sw)) {
+      // nothing to match, or nothing to match it with: empty
       return [];
-    } else if (focus.length === 1 && !noString(sw)) {
+    } else if (focus.length === 1) {
       if (this.isStringish(context, focus[0])) {
         const st = this.convertItemToString(focus[0]);
-        return this.makeBoolean(!noString(st) && regexUtilities.compile(sw, 's').test(st));
+        // (an empty string: empty)
+        return noString(st) ? [] : this.makeBoolean(regexUtilities.compile(sw, 's').test(st));
       }
       return [];
     }

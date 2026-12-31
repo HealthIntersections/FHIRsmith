@@ -100,6 +100,10 @@ describe('routing rules', () => {
     // no prefix: any tx process (it answers cache-id-unknown)
     expect(classify('/r4/ValueSet/$expand', { 'x-cache-id': '4f0c2d1e-aaaa' }, TX)).toEqual({ to: 'tx' });
     expect(classify('/r4/ValueSet/$expand', {}, TX)).toEqual({ to: 'tx' });
+    // the view of an endpoint's content (modules.tx.view) is the master's, whatever the cache-id; a resource type that starts the same is not
+    expect(classify('/r5/browse', { 'x-cache-id': 'tx2.4f0c2d1e' }, TX)).toEqual({ to: 'master' });
+    expect(classify('/r5/browse/cs/3/search?q=a', {}, TX)).toEqual({ to: 'master' });
+    expect(classify('/r5/browser', {}, TX)).toEqual({ to: 'tx' });
   });
 
   test('the fast lane: GET of metadata, $lookup, $subsumes, $validate-code; a POST of those by Content-Length', () => {

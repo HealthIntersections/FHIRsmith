@@ -112,10 +112,24 @@ class SnapshotGenerationPreProcessor {
   }
 
   /**
+   * With a base, also adds the elements for inherited slices that the differential has rules inside of, but no
+   * element for (see insertImpliedSliceElements)
+   *
    * @param {Object} diff - the differential (StructureDefinition.differential) to process
    * @param {Object} srcOriginal - the StructureDefinition it belongs to
+   * @param {Object} [base] - the profile that the snapshot is generated from, with its snapshot
    */
-  process(diff, srcOriginal, inside = []) {
+  process(diff, srcOriginal, base = null) {
+    if (base) {
+      this.insertImpliedSliceElements(M.list(diff, 'element'), base);
+    }
+    this.processInside(diff, srcOriginal, []);
+  }
+
+  // Java's private process(diff, srcOriginal, inside)
+  // inside: the profiles whose additional bases are being processed, that this one is an additional base of. A profile
+  // that is its own additional base (directly, or by way of another) would never end
+  processInside(diff, srcOriginal, inside) {
     const srcWrapper = this.shallowClone(srcOriginal, diff);
     this.markExtensions(diff, srcWrapper);
     if (M.hasExtension(srcWrapper, M.ExtensionDefinitions.EXT_ADDITIONAL_BASE)) {
@@ -133,11 +147,120 @@ class SnapshotGenerationPreProcessor {
           throw new M.FHIRException("The additional base '" + M.extensionString(ext) + "' is circular: the profile " + M.versionedUrl(ab) + ' is an additional base of itself');
         }
         const abpp = new SnapshotGenerationPreProcessor(this.utils);
-        abpp.process(M.obj(ab, 'differential'), ab, nested);
+        abpp.processInside(M.obj(ab, 'differential'), ab, nested);
         abpp.insertMissingSparseElements(M.list(M.obj(ab, 'differential'), 'element'), M.sdTypeName(srcWrapper));
         this.mergeElementsFromAdditionalBase(srcWrapper, ab);
       }
     }
+  }
+
+  /**
+   * The differential can be sparse: a rule for something in a slice (Patient.identifier:a.value) doesn't have to come after
+   * an element for the slice itself (Patient.identifier:a). The rest of the snapshot generation works out what an element
+   * belongs to from its path and from the slice elements before it, so without the slice element, the rule was applied to
+   * the unsliced element (Patient.identifier.value) - to all the repetitions, and not to the slice.
+   *
+   * So the element for the slice is added here, to the working copy of the differential, with nothing but its id, path and
+   * slice name. That is only done for a slice that the snapshot of the base has, by its id: an element like that has nothing
+   * to define a new slice with. Anything else is left as it was - profiles in use have rules for content in slices that are
+   * not defined anywhere, or that are defined in the profile of a type, and they are not changed by this. The element is
+   * marked, and it's an error if it is taken for a new slice all the same (see ProfilePathProcessor, SLICE_IMPLIED_NOT_FOUND).
+   *
+   * This goes by the ids, and only where the id and the path of the element agree, name by name
+   */
+  insertImpliedSliceElements(list, base) {
+    const baseIds = new Map();
+    for (const ed of M.items(base.snapshot, 'element')) {
+      if (M.has(ed, 'id')) {
+        baseIds.set(ed.id, ed);
+      }
+    }
+    if (baseIds.size === 0) {
+      return; // a snapshot with no ids (they are not required): there's nothing to go by, and nothing to say
+    }
+    const reported = new Set();
+    const added = new Set();
+    let i = 0;
+    let index = 0; // of the element in the differential of the profile, which doesn't have the elements added here
+    while (i < list.length) {
+      let implied = this.impliedSliceElement(list, list[i]);
+      if (implied !== null && !baseIds.has(implied.id)) {
+        // nothing is changed for this one, but its id says something that isn't so, and the profile is told
+        if (!reported.has(implied.id)) {
+          reported.add(implied.id);
+          this.utils.addMessage(this.utils.makeMessage('ProfileValidator', 'business-rule', 'StructureDefinition.differential.element[' + index + ']',
+            this.context.formatMessage(I18nConstants.SLICE_IMPLIED_NOT_KNOWN, list[i].id, implied.id, M.versionedUrl(base)), 'warning'));
+        }
+        implied = null;
+      }
+      if (implied === null) {
+        if (!added.has(list[i])) {
+          index++;
+        }
+        i++;
+      } else {
+        if (M.hasExtension(baseIds.get(implied.id), M.ExtensionDefinitions.EXT_IMPLIED_TYPE_SLICE)) {
+          // the base has this slice because the snapshot generator added it, for a type that the slices didn't cover. Those
+          // aren't inherited as such: this profile makes the type slice itself, from this element, as it would if it had it
+          M.clearUserData(implied, M.UserDataNames.SNAPSHOT_IMPLIED_SLICE);
+        }
+        added.add(implied);
+        list.splice(i, 0, implied); // and then this one is looked at, for a slice inside a slice
+      }
+    }
+  }
+
+  /**
+   * the element for the first slice that the id of the element is inside, that has no element in the list, if there is one
+   */
+  impliedSliceElement(list, ed) {
+    if (!M.has(ed, 'id') || !M.has(ed, 'path') || !ed.id.includes(':')) {
+      return null;
+    }
+    const id = ed.id;
+    const path = ed.path;
+    let idPos = 0;
+    let pathPos = 0;
+    for (;;) {
+      const idEnd = id.indexOf('.', idPos);
+      const pathEnd = path.indexOf('.', pathPos);
+      if (idEnd < 0 || pathEnd < 0) {
+        return null; // the last name: the element itself, or the id and the path don't have the same number of names
+      }
+      const idName = id.substring(idPos, idEnd);
+      const pathName = path.substring(pathPos, pathEnd);
+      const colon = idName.indexOf(':');
+      if ((colon < 0 ? idName : idName.substring(0, colon)) !== pathName) {
+        return null; // the id doesn't follow the path
+      }
+      if (colon >= 0) {
+        const sliceId = id.substring(0, idEnd);
+        const slicePath = path.substring(0, pathEnd);
+        const sliceName = idName.substring(colon + 1);
+        if (sliceName.length === 0) {
+          return null;
+        }
+        if (!this.hasSliceElement(list, sliceId, slicePath, sliceName)) {
+          const slice = {};
+          slice.id = sliceId;
+          slice.path = slicePath;
+          slice.sliceName = sliceName;
+          M.setUserData(slice, M.UserDataNames.SNAPSHOT_IMPLIED_SLICE, true);
+          return slice;
+        }
+      }
+      idPos = idEnd + 1;
+      pathPos = pathEnd + 1;
+    }
+  }
+
+  hasSliceElement(list, id, path, sliceName) {
+    for (const t of list) {
+      if (id === t.id || (!M.has(t, 'id') && path === t.path && sliceName === t.sliceName)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   shallowClone(src, diff) {
@@ -699,10 +822,13 @@ class SnapshotGenerationPreProcessor {
       }
       return this.isLower(vurl, path, property + '.value', { type: 'decimal', v: M.holderOf(q1, 'value') || {} }, { type: 'decimal', v: M.holderOf(q2, 'value') || {} });
     } else if (v1 && v2 && DATE_TIME_TYPES.includes(v1.type) && DATE_TIME_TYPES.includes(v2.type)) {
-      // Java: d1.before(d2) (which casts both to DateTimeType)
+      // a date, a dateTime or an instant
       const d1 = parseDateTime(M.typedPrimitiveValue(v1));
       const d2 = parseDateTime(M.typedPrimitiveValue(v2));
-      return d1 !== null && d2 !== null && d1 < d2;
+      if (d1 === null || d2 === null) {
+        throw new M.FHIRException(this.context.formatMessage(I18nConstants.SD_ADDITIONAL_BASE_INCOMPATIBLE_VALUES, vurl, path + '.' + property, M.typedPrimitiveValue(v1), M.typedPrimitiveValue(v2)));
+      }
+      return d1 < d2;
     } else if (isDecimal(M.typedPrimitiveValue(v1), true) && isDecimal(M.typedPrimitiveValue(v2), true)) {
       const d1 = bigDecimalOf(M.typedPrimitiveValue(v1));
       const d2 = bigDecimalOf(M.typedPrimitiveValue(v2));

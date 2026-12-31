@@ -7,6 +7,8 @@ const {CanonicalResource} = require("./library/canonical-resource");
 const { sameAnswers, shareResourceIndex } = require('./library/scope-log');
 const Logger = require("../library/server/logger");
 const memoryGuard = require('../library/monitor/memory-guard');
+// (for the stall watchdog: the step under way, and the steps that ended)
+const { stepBegan, stepEnded } = require('../library/monitor/slice-meter');
 const { englishMessage } = require('../library/i18n/i18nsupport');
 const { markFilters } = require('./library/filter-memo');
 
@@ -1350,6 +1352,7 @@ class OperationContext {
   static _checkCounter = 0;
 
   constructor(langs, i18n = null, id = null, timeLimit = 30, resourceCache = null, expansionCache = null) {
+    stepBegan();
     this.i18n = i18n;
     this.langs = this._ensureLanguages(langs);
     this.id = id || this._generateId();
@@ -1749,12 +1752,14 @@ class OperationContext {
     // for our next turn is not charged against the deadline.
     this._clock.compute += now - this._clock.sliceStart;
     this._clock.sliceStart = now;
+    stepEnded();
     // Enforce the compute deadline and memory threshold whenever we actually
     // cross a yield interval — chunked async loops may call checkAndYield
     // fewer than CHECK_FREQUENCY times before consuming the whole budget.
     OperationContext._checkCounter = CHECK_FREQUENCY;
     this.deadCheck(place);
     await yieldToEventLoop();
+    stepBegan();
     const resumed = performance.now();
     this._clock.sliceStart = resumed;
     this._clock.lastYield = resumed;
@@ -1816,10 +1821,12 @@ class OperationContext {
   async waitFor(promise, place = 'unknown') {
     const now = performance.now();
     this._clock.compute += now - this._clock.sliceStart;
+    stepEnded();
     let result;
     try {
       result = await promise;
     } finally {
+      stepBegan();
       const resumed = performance.now();
       this._clock.sliceStart = resumed;
       this._clock.lastYield = resumed;

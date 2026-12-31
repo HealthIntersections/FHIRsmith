@@ -1534,15 +1534,19 @@ class FHIRPathEngine {
       }
       case Function.Lower:
         this.checkContextString(context, focus, 'lower', exp, true);
+        this.checkSingleton(context, focus, 'lower', exp);
         return S(FP_String);
       case Function.Upper:
         this.checkContextString(context, focus, 'upper', exp, true);
+        this.checkSingleton(context, focus, 'upper', exp);
         return S(FP_String);
       case Function.ToChars:
         this.checkContextString(context, focus, 'toChars', exp, true);
+        this.checkSingleton(context, focus, 'toChars', exp);
         return new TypeDetails(CollectionStatus.ORDERED, FP_String);
       case Function.IndexOf:
         this.checkContextString(context, focus, 'indexOf', exp, true);
+        this.checkSingleton(context, focus, 'indexOf', exp);
         this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Integer);
       case Function.Substring:
@@ -1551,6 +1555,7 @@ class FHIRPathEngine {
         return S(FP_String);
       case Function.StartsWith:
         this.checkContextString(context, focus, 'startsWith', exp, true);
+        this.checkSingleton(context, focus, 'startsWith', exp);
         this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.EndsWith:
@@ -1560,6 +1565,7 @@ class FHIRPathEngine {
       case Function.Matches:
       case Function.MatchesFull:
         this.checkContextString(context, focus, 'matches', exp, true);
+        this.checkSingleton(context, focus, 'matches', exp);
         this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.ReplaceMatches:
@@ -1576,6 +1582,7 @@ class FHIRPathEngine {
         return S(FP_String);
       case Function.Length:
         this.checkContextPrimitive(context, focus, 'length', false, exp);
+        this.checkSingleton(context, focus, 'length', exp);
         return S(FP_Integer);
       case Function.Children:
         return this.childTypes(context, focus, '*', exp);
@@ -1677,6 +1684,7 @@ class FHIRPathEngine {
         return S(FP_String);
       case Function.ToInteger:
         this.checkContextPrimitive(context, focus, 'toInteger', true, exp);
+        this.checkSingleton(context, focus, 'toInteger', exp);
         return S(FP_Integer);
       case Function.ToDecimal:
         this.checkContextPrimitive(context, focus, 'toDecimal', true, exp);

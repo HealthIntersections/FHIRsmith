@@ -324,7 +324,7 @@ describe('mappings: who may see what', () => {
   });
 
   test('the map page: the groups that own it, and the owner\'s form to change them', () => {
-    const pages = require('../../mappings/pages');
+    const pages = require('../../tx/view/pages');
     const map = { map_id: 5, url: 'http://example.org/map' };
     const options = {
       group: null, elements: null, q: '', owners: [{ userName: 'Two' }], csrf: 'c',
@@ -377,7 +377,7 @@ describe('mappings: the database size in the footer', () => {
     m.refreshDbSize();
     await new Promise(resolve => setImmediate(resolve));
     expect(m.dbSize).toBe(5e9);
-    expect(warned).toEqual(['mappings: reading the database\'s size: gone away']);
+    expect(warned).toEqual(['reading the database\'s size: gone away']);
   });
 });
 

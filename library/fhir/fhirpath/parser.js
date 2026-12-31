@@ -606,6 +606,9 @@ class FHIRPathParser {
       if (lexer.isFixedName()) {
         result.end = lexer.getCurrentLocation().copy();
         result.name = lexer.readFixedName('Path Name');
+        if (result.name == null || result.name === '') {
+          throw lexer.error('Found `` expecting a name: there is nothing between the backticks');
+        }
       } else {
         result.end = lexer.getCurrentLocation().copy();
         result.name = lexer.take();

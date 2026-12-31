@@ -80,7 +80,7 @@ function fromBlob(b) {
  * The lazy order object over stored arrays: meta name -> [name, length, reached], read(name) ->
  * the array's bytes (whatever the file format keeps them in)
  */
-function orderOf(store, meta, readBytes) {
+function orderOf(store, meta, readBytes, readArrayG = null) {
   for (const k of ['rank', 'ids']) {
     if (!meta.has(k) || meta.get(k)[1] !== store.conceptCount + 1) throw new Error(`${store.file}: ix_order ${k} does not match concept_count`);
   }
@@ -94,6 +94,16 @@ function orderOf(store, meta, readBytes) {
     return a;
   };
   let rank = null, ids = null, walk;
+  const loads = new Map();
+  const isRead = (name) => (name === 'rank' ? rank : name === 'ids' ? ids : walk) != null;
+  const keep = (name, a) => {
+    const r = meta.get(name)[2];
+    if (r != null) a.reached = r;
+    // (read meanwhile by a synchronous caller: keep that one)
+    if (name === 'rank') rank = rank || a;
+    else if (name === 'ids') ids = ids || a;
+    else if (walk == null) walk = a;
+  };
   const order = {
     hasWalk: meta.has('walk'),
     stored: true,
@@ -101,6 +111,29 @@ function orderOf(store, meta, readBytes) {
     get rank() { return rank || (rank = read('rank')); },
     get ids() { return ids || (ids = read('ids')); },
     get walk() { if (walk === undefined) walk = meta.has('walk') ? read('walk') : null; return walk; },
+    /**
+     * An evaluation step: the arrays named that are not read yet, read by one load (for every
+     * request) a piece at a time with a turn for the event loop between (settings.orderBlocksChunk),
+     * yielded for the request to wait for. Driven synchronously, the getters read them as before
+     */
+    * readyG(names) {
+      if (!readArrayG) return;
+      for (const name of names) {
+        if (!meta.has(name) || isRead(name)) continue;
+        let load = loads.get(name);
+        if (!load) {
+          const t0 = Date.now();
+          load = inBackground(readArrayG(name, meta.get(name)[1])).then((a) => {
+            order.readMs += Date.now() - t0;
+            keep(name, a);
+          }).finally(() => loads.delete(name));
+          // (a failure goes to those who wait for it)
+          load.catch(() => {});
+          loads.set(name, load);
+        }
+        yield load;
+      }
+    },
     /** bytes of the arrays read so far */
     loadedBytes() { return (rank ? rank.byteLength : 0) + (ids ? ids.byteLength : 0) + (walk ? walk.byteLength : 0); },
   };
@@ -109,13 +142,44 @@ function orderOf(store, meta, readBytes) {
 
 const readArray = (store, name) => Buffer.concat(store.stmt('SELECT data FROM main.ix_order WHERE name = ? ORDER BY block').pluck().all(name));
 
+/** a generator to completion, with a turn for the event loop at each yield, outside any request */
+async function inBackground(g) {
+  let r = g.next();
+  while (!r.done) {
+    await new Promise((resolve) => setImmediate(resolve));
+    r = g.next();
+  }
+  return r.value;
+}
+
+/** a stored array (length entries), settings.orderBlocksChunk blocks at a time, a bare yield between */
+function* readArrayG(store, name, length) {
+  const { settings } = require('./settings');
+  const a = new Uint32Array(length);
+  const step = Math.max(1, settings.orderBlocksChunk);
+  let at = 0;
+  for (let block = 0; at < length; block += step) {
+    if (block) yield;
+    const rows = store.withoutMmap(() => store.stmt('SELECT data FROM main.ix_order WHERE name = ? AND block >= ? AND block < ? ORDER BY block')
+      .pluck().all(name, block, block + step));
+    if (!rows.length) break;
+    for (const b of rows) {
+      const part = fromBlob(b);
+      a.set(part.subarray(0, Math.min(part.length, length - at)), at);
+      at += part.length;
+    }
+  }
+  if (at !== length) throw new Error(`${store.file}: ix_order ${name} has ${at} entries, not ${length}`);
+  return a;
+}
+
 /** the stored rank / ids / walk arrays, read on first use */
 function storedOrder(store) {
   // each array's length from its block count and its last block (no other block's data is read at open)
   const meta = new Map(store.db.prepare(`SELECT g.name, g.last * 1024 + (SELECT length(l.data) / 4 FROM main.ix_order l WHERE l.name = g.name AND l.block = g.last),
     (SELECT CAST(value AS INTEGER) FROM main.meta WHERE key = 'ix.ix_order.' || g.name || '.reached')
     FROM (SELECT name, max(block) AS last FROM main.ix_order GROUP BY name) g`).raw().all().map((r) => [r[0], r]));
-  return orderOf(store, meta, (name) => readArray(store, name));
+  return orderOf(store, meta, (name) => readArray(store, name), (name, length) => readArrayG(store, name, length));
 }
 
 /** meta order.expansion ["code"]: rank and ids by code as binary text, computed at load */

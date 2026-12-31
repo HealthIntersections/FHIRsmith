@@ -391,6 +391,10 @@ function classify(url, headers, txPaths, routing = {}) {
   if (/^\/syndication(\/|$)/.test(rest) || rest.startsWith('/info/')) {
     return { to: 'master' };
   }
+  // the view of an endpoint's content (modules.tx.view): the master builds it and has its pages
+  if (rest === '/browse' || rest.startsWith('/browse/')) {
+    return { to: 'master' };
+  }
   if (routing.cacheAffinity === false) {
     return { to: 'tx' };
   }

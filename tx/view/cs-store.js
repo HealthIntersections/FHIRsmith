@@ -14,10 +14,10 @@
  * Every version keeps its relationships and closure. The current version of a line is the
  * highest version (releaseOrder); a manager can fix it instead.
  *
- * @module mappings/cs-store
+ * @module tx/view/cs-store
  */
 
-const { VersionUtilities } = require('../library/fhir/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { closureOf } = require('./cs-content');
 
 const DELETE_BATCH = 50000;
@@ -152,18 +152,20 @@ class CodeSystemStore {
         WHERE line_id = ?${current} ORDER BY code LIMIT ?`, [lineId, limit]));
     }
     const like = likeEscape(t);
+    const d = this.db.dialect;
+    const starts = d.startsWith('code', t);
     return this.db.read(async (q) => {
       // (the code itself sorts before any longer code starting with it, so it is in the window)
       const byCode = await q.all(`SELECT * FROM (SELECT code_id, code, display, in_current FROM code
-        WHERE line_id = ? AND code LIKE ?${current} ORDER BY code LIMIT ?) w
-        ORDER BY (code = ?) DESC, CHAR_LENGTH(code), code LIMIT ?`,
-      [lineId, like + '%', SEARCH_WINDOW, t, limit]);
+        WHERE line_id = ? AND ${starts.sql}${current} ORDER BY code LIMIT ?) w
+        ORDER BY (code = ?) DESC, ${d.charLength('code')}, code LIMIT ?`,
+      [lineId, ...starts.params, SEARCH_WINDOW, t, limit]);
       if (byCode.length >= limit || t.length < DISPLAY_SEARCH_MIN) {
         return byCode;
       }
       const seen = new Set(byCode.map(r => r.code_id));
       const byDisplay = await q.all(`SELECT * FROM (SELECT code_id, code, display, in_current FROM code
-        WHERE line_id = ? AND display LIKE ?${current} LIMIT ?) w ORDER BY CHAR_LENGTH(display), display LIMIT ?`,
+        WHERE line_id = ? AND display LIKE ?${d.likeEscape}${current} LIMIT ?) w ORDER BY ${d.charLength('display')}, display LIMIT ?`,
       [lineId, '%' + like + '%', SEARCH_WINDOW, limit]);
       return byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit);
     });
@@ -211,13 +213,15 @@ class CodeSystemStore {
         return { focus, results: await q.all(`${from} ORDER BY c.code LIMIT ?`, [...args, limit]) };
       }
       const like = likeEscape(t);
-      const byCode = await q.all(`SELECT * FROM (${from} AND c.code LIKE ? ORDER BY c.code LIMIT ?) w
-        ORDER BY (code = ?) DESC, CHAR_LENGTH(code), code LIMIT ?`, [...args, like + '%', SEARCH_WINDOW, t, limit]);
+      const d = this.db.dialect;
+      const starts = d.startsWith('c.code', t);
+      const byCode = await q.all(`SELECT * FROM (${from} AND ${starts.sql} ORDER BY c.code LIMIT ?) w
+        ORDER BY (code = ?) DESC, ${d.charLength('code')}, code LIMIT ?`, [...args, ...starts.params, SEARCH_WINDOW, t, limit]);
       if (byCode.length >= limit || t.length < DISPLAY_SEARCH_MIN) {
         return { focus, results: byCode };
       }
       const seen = new Set(byCode.map(r => r.code_id));
-      const byDisplay = await q.all(`SELECT * FROM (${from} AND c.display LIKE ? LIMIT ?) w ORDER BY CHAR_LENGTH(display), display LIMIT ?`,
+      const byDisplay = await q.all(`SELECT * FROM (${from} AND c.display LIKE ?${d.likeEscape} LIMIT ?) w ORDER BY ${d.charLength('display')}, display LIMIT ?`,
         [...args, '%' + like + '%', SEARCH_WINDOW, limit]);
       return { focus, results: byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit) };
     });
@@ -257,7 +261,7 @@ class CodeSystemStore {
           CASE WHEN t.code_id IS NULL THEN NULL ELSE COALESCE(tv.display, t.display, '') END AS target_display
         FROM code_property cp
         LEFT JOIN cs_property p ON p.version_id = cp.version_id AND p.code = cp.property
-        LEFT JOIN code t ON cp.value_type = 'code' AND t.line_id = ? AND t.code = (cp.value COLLATE utf8mb4_bin)
+        LEFT JOIN code t ON cp.value_type = 'code' AND t.line_id = ? AND t.code = ${this.db.dialect.exact('cp.value')}
         LEFT JOIN code_version tv ON tv.version_id = cp.version_id AND tv.code_id = t.code_id
         WHERE cp.version_id = ? AND cp.code_id = ? ORDER BY cp.seq`, [lineId, vid, c.code_id]);
       // target_display: null when the value isn't a code of this system (shown as a plain code)
@@ -292,7 +296,9 @@ class CodeSystemStore {
       if (changes.visibility !== undefined) {
         await q.run('UPDATE cs_line SET visibility = ? WHERE line_id = ?', [changes.visibility, lineId]);
         // the maps its terminology files defined are visible as it is
-        await q.run(`UPDATE concept_map m JOIN cs_version v ON v.version_id = m.defined_by SET m.visibility = ? WHERE v.line_id = ?`,
+        await q.run(this.db.dialect.name === 'sqlite'
+          ? 'UPDATE concept_map SET visibility = ? WHERE defined_by IN (SELECT version_id FROM cs_version WHERE line_id = ?)'
+          : `UPDATE concept_map m JOIN cs_version v ON v.version_id = m.defined_by SET m.visibility = ? WHERE v.line_id = ?`,
           [changes.visibility, lineId]);
       }
       if (changes.title !== undefined) {
@@ -336,6 +342,14 @@ class CodeSystemStore {
     }
     await this.db.write(async (q) => {
       await q.run('UPDATE code SET in_current = 0 WHERE line_id = ? AND in_current = 1', [lineId]);
+      if (this.db.dialect.name === 'sqlite') {
+        // (no UPDATE ... JOIN)
+        await q.run(`UPDATE code SET in_current = 1, display_version_id = ?,
+            display = (SELECT SUBSTR(cv.display, 1, ${DISPLAY_MAX}) FROM code_version cv WHERE cv.version_id = ? AND cv.code_id = code.code_id)
+          WHERE line_id = ? AND EXISTS (SELECT 1 FROM code_version cv WHERE cv.version_id = ? AND cv.code_id = code.code_id)`,
+        [current, current, lineId, current]);
+        return;
+      }
       await q.run(`UPDATE code c JOIN code_version cv ON cv.code_id = c.code_id AND cv.version_id = ?
         SET c.in_current = 1, c.display = LEFT(cv.display, ${DISPLAY_MAX}), c.display_version_id = cv.version_id
         WHERE c.line_id = ?`, [current, lineId]);
@@ -343,6 +357,11 @@ class CodeSystemStore {
   }
 
   async deleteAll(table, versionId) {
+    if (this.db.dialect.name === 'sqlite') {
+      // (no DELETE ... LIMIT; and one writer, so nothing waits on a long delete)
+      await this.db.write(q => q.run(`DELETE FROM ${table} WHERE version_id = ?`, [versionId]));
+      return;
+    }
     for (;;) {
       const r = await this.db.write(q => q.run(`DELETE FROM ${table} WHERE version_id = ? LIMIT ${DELETE_BATCH}`, [versionId]));
       if (r.changes < DELETE_BATCH) {
@@ -366,8 +385,12 @@ class CodeSystemStore {
     await this.db.write(async (q) => {
       await q.run('UPDATE cs_line SET current_version_id = NULL, current_fixed = 0 WHERE line_id = ? AND current_version_id = ?', [v.line_id, versionId]);
       await q.run('DELETE FROM cs_version WHERE version_id = ?', [versionId]);
-      await q.run(`DELETE c FROM code c LEFT JOIN code_version cv ON cv.code_id = c.code_id
-        WHERE c.line_id = ? AND cv.code_id IS NULL`, [v.line_id]);
+      if (this.db.dialect.name === 'sqlite') {
+        await q.run('DELETE FROM code WHERE line_id = ? AND NOT EXISTS (SELECT 1 FROM code_version cv WHERE cv.code_id = code.code_id)', [v.line_id]);
+      } else {
+        await q.run(`DELETE c FROM code c LEFT JOIN code_version cv ON cv.code_id = c.code_id
+          WHERE c.line_id = ? AND cv.code_id IS NULL`, [v.line_id]);
+      }
       const left = await q.get('SELECT COUNT(*) AS n FROM cs_version WHERE line_id = ?', [v.line_id]);
       if (Number(left.n) === 0) {
         // the maps' groups that applied to it no longer apply to anything held here
@@ -393,9 +416,10 @@ class CodeSystemStore {
     const visibility = VISIBILITY.includes(info.visibility) ? info.visibility : 'public';
     const edition = header.edition || '';
     return this.db.write(async (q) => {
-      await q.run('INSERT IGNORE INTO cs_line (uri, edition, title, visibility, created) VALUES (?, ?, ?, ?, NOW(3))',
+      const d = this.db.dialect;
+      await q.run(`${d.insertIgnore} INTO cs_line (uri, edition, title, visibility, created) VALUES (?, ?, ?, ?, ${d.now})`,
         [header.url, edition, header.title || header.name, visibility]);
-      const line = await q.get('SELECT * FROM cs_line WHERE uri = ? AND edition = ? FOR UPDATE', [header.url, edition]);
+      const line = await q.get(`SELECT * FROM cs_line WHERE uri = ? AND edition = ?${d.forUpdate}`, [header.url, edition]);
       const existing = await q.get('SELECT state FROM cs_version WHERE line_id = ? AND version = ?', [line.line_id, header.version]);
       if (existing) {
         throw new Error(existing.state === STATE.READY ? `Version ${header.version} of ${header.url} is already loaded`
@@ -403,7 +427,7 @@ class CodeSystemStore {
       }
       const r = await q.run(`INSERT INTO cs_version (line_id, version, version_algorithm, name, title, status, release_date, hierarchy_meaning,
           is_a, state, resource, source, task_id, user_id, user_login, loaded)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${d.now})`,
       [line.line_id, header.version, header.versionAlgorithm, header.name, header.title, header.status, header.releaseDate,
         header.hierarchyMeaning, header.isA ? 1 : 0, STATE.LOADING, header.resource, header.source || null, info.taskId || null,
         info.user ? info.user.id : null, info.user ? info.user.login : null]);

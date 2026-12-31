@@ -57,6 +57,11 @@
 //                     rows, the values emitted) this many at a time, with a pause between: 2,000
 //                     (properties.js collectPropertyValuesG). LOINC's LP248770-2 has 31,000
 //                     children; its $lookup was one step of 0.3-4 s on tx.fhir.org (2026-12).
+//   orderBlocksChunk  a code system's stored order arrays (rank, ids, walk: ix_order, 4 KiB blocks)
+//                     are read this many blocks at a time on first use, with a pause between, by one
+//                     load the requests that need them wait for: 256 (1 MiB). OMOP's are 29 MB each
+//                     (7,061 blocks), and the first $expand in each process read them in one
+//                     statement, 1.5-2.7 s on tx.fhir.org (2026-12)
 //   sqliteCacheKB     SQLite page cache per connection. 2,048 (2 MiB): reads use mmap.
 //   mmapMB            SQLite mmap window per file. 2047: the whole file (SQLite maps no more
 //                     than the file, and at most 2 GiB). File-backed: the pages are the OS page cache,
@@ -64,7 +69,7 @@
 //                     sends reads beyond it through pread() into the 2 MiB page cache, which a
 //                     SNOMED CT file (700+ MiB) misses on most requests.
 
-const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 5000, memberSubjectsChunk: 500, lookupChunk: 2000, descNarrowMin: 1000, descScanShare: 0.15, descScanChunk: 50000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
+const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 5000, memberSubjectsChunk: 500, lookupChunk: 2000, descNarrowMin: 1000, descScanShare: 0.15, descScanChunk: 50000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, orderBlocksChunk: 256, sqliteCacheKB: 2048, mmapMB: 2047 };
 
 class TooCostly extends Error {
   constructor(message) {

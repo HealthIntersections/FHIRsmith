@@ -33,6 +33,22 @@ function isEmpty(e) {
   return !e.hasValue() && e.getChildren().every(isEmpty);
 }
 
+/**
+ * Whether an item counts for exists() and empty() (Java's isPresent). An element with no value and
+ * no children does not: one may be there that the content never had (and an element must have a
+ * value or children: ele-1). No rule says a resource has to have content, so a resource that is
+ * there counts, whatever is in it
+ */
+function isPresent(item) {
+  if (item == null) {
+    return false;
+  }
+  if (item.isResource()) {
+    return true;
+  }
+  return !isEmpty(item);
+}
+
 const methods = {
 
   /** $this as a collection (Java's baseToList(context.thisItem)): what most parameters are evaluated on */
@@ -60,18 +76,19 @@ const methods = {
   // ---- existence ------------------------------------------------------------------------------
 
   funcEmpty(context, focus) {
-    return this.makeBoolean(focus.every(isEmpty));
+    return this.makeBoolean(!focus.some(isPresent));
   },
 
   async funcExists(context, focus, exp) {
+    let index = 0; // $index: the position of the item in the focus
     let empty = true;
     for (const f of focus) {
       if (exp.parameters.length === 1) {
-        const v = this.asBool(context, await this.execute(this.changeThis(context, f), [f], exp.parameters[0], true), exp);
+        const v = this.asBool(context, await this.execute(this.changeThis(context, f).setIndex(index++), [f], exp.parameters[0], true), exp);
         if (v === 'True') {
           empty = false;
         }
-      } else if (!isEmpty(f)) {
+      } else if (isPresent(f)) {
         empty = false;
       }
     }
@@ -88,9 +105,10 @@ const methods = {
   },
 
   async funcAll(context, focus, exp) {
+    let index = 0; // $index: the position of the item in the focus
     for (const item of focus) {
       const eq = exp.parameters.length === 1
-        ? this.asBool(context, await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true), exp)
+        ? this.asBool(context, await this.execute(this.changeThis(context, item).setIndex(index++), [item], exp.parameters[0], true), exp)
         : this.asBoolItem(item, true);
       if (eq !== 'True') {
         return this.makeBoolean(false);
@@ -199,9 +217,10 @@ const methods = {
   // ---- filtering and projection ---------------------------------------------------------------
 
   async funcWhere(context, focus, exp) {
+    let index = 0; // $index: the position of the item in the focus
     const result = [];
     for (const item of focus) {
-      const v = this.asBool(context, await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true), exp);
+      const v = this.asBool(context, await this.execute(this.changeThis(context, item).setIndex(index++), [item], exp.parameters[0], true), exp);
       if (v === 'True') {
         result.push(item);
       }
@@ -300,7 +319,8 @@ const methods = {
   },
 
   funcSingle(context, focus, exp) {
-    if (focus.length === 1) {
+    if (focus.length <= 1) {
+      // (no items: empty)
       return focus;
     }
     throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'single', focus.length);

@@ -24,7 +24,7 @@ const path = require('path');
 const { pipeline } = require('stream/promises');
 const { Readable, Transform } = require('stream');
 const yaml = require('yaml');
-const { readV2HeaderOffThread } = require('./cs-v2');
+const { readV2HeaderOffThread } = require('../tx/view/cs-v2');
 const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, parseSourceType } = require('../tx/library/terminology-file-sources');
 
 // the code systems of the library's sqlite-v2 source types that mappings loads from: SNOMED CT,

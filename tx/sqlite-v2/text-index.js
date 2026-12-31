@@ -43,6 +43,15 @@ const SEARCH_CACHE_BYTES = 8 * 1024 * 1024;
 // and comparisons per sort step
 const NAMES_CHUNK = 500;
 const SORT_CHUNK = 20000;
+// a search word's concepts: the index words it starts (a prefix: 'no' is 816 words in SNOMED CT,
+// 34,000 concepts), unioned this many at a time with a pause between; and the sets of words with
+// many concepts, kept (by the index, with the store) for the next search that has the word - a
+// burst of type-ahead searches ('no known allergies to medication', 'no allergy noted', ...)
+// built the same sets for 'no' and 'to' hundreds of times, each in one step (tx.fhir.org, 2026-12)
+const WORDS_CHUNK = 200;
+const TOKEN_CACHE = 256;
+const TOKEN_CACHE_BYTES = 8 * 1024 * 1024;
+const TOKEN_CACHE_MIN = 2000;
 const MAX = '\u{10FFFF}';
 
 function primaryLanguage(code, defLang) {
@@ -103,7 +112,20 @@ function* tieComparatorG(store, ids, stats) {
       case 'id': return (a, b) => a - b;
       case 'stored': return (a, b) => rank(a) - rank(b);
       case 'code': return (a, b) => cmpBinary(col(a, 'code'), col(b, 'code'));
-      case 'code-number': return (a, b) => cmpCodeNumber(col(a, 'code'), col(b, 'code'));
+      case 'code-number': {
+        // each code's key once, not two regular expressions a comparison (a broad search under
+        // << 404684003 sorts 22,500 hits: 340,000 comparisons)
+        const keys = new Map();
+        const key = (id) => {
+          let k = keys.get(id);
+          if (k === undefined) keys.set(id, k = codeNumberKey(col(id, 'code')));
+          return k;
+        };
+        return (a, b) => {
+          const x = key(a), y = key(b);
+          return (x.length - y.length) || cmpBinary(x, y);
+        };
+      }
       case 'display': return (a, b) => ROOT_COLLATOR.compare(col(a, 'display'), col(b, 'display'));
       default: throw new Error(`order.searchTies word ${w}`);
     }
@@ -279,15 +301,26 @@ class WordIndex {
   }
 
   conceptsFor(lang, token, stats) {
+    return runSync(this.conceptsForG(lang, token, stats));
+  }
+
+  /** conceptsFor, a piece at a time (a bare yield between the pieces) */
+  * conceptsForG(lang, token, stats) {
     const rows = token.whole
       ? this.store.stmt('SELECT ids FROM main.ix_word WHERE lang = ? AND word = ?').pluck().all(lang, token.word)
       : this.store.stmt(`SELECT ids FROM main.ix_word WHERE lang = @lang AND word >= @w AND word < @hi
           UNION ALL SELECT ids FROM main.ix_word WHERE lang = @lang AND stem = @stem AND word <> '' AND NOT (word >= @w AND word < @hi)`)
         .pluck().all({ lang, w: token.word, hi: token.word + MAX, stem: token.stem });
     if (stats) { stats.statements++; stats.rows += rows.length; }
-    const bm = new RoaringBitmap32();
-    for (const b of rows) bm.orInPlace(RoaringBitmap32.deserialize(b, 'portable'));
-    return bm;
+    if (rows.length === 0) return new RoaringBitmap32();
+    if (rows.length === 1) return RoaringBitmap32.deserialize(rows[0], 'portable');
+    const parts = [];
+    for (let i = 0; i < rows.length; i += WORDS_CHUNK) {
+      if (i) yield;
+      // orMany: a quarter of the time of adding them in one at a time
+      parts.push(RoaringBitmap32.orMany(rows.slice(i, i + WORDS_CHUNK).map((b) => RoaringBitmap32.deserialize(b, 'portable'))));
+    }
+    return parts.length === 1 ? parts[0] : RoaringBitmap32.orMany(parts);
   }
 
   bytes() {
@@ -375,6 +408,10 @@ class SplitTextIndex {
   counts(lang) { return this._of(lang).counts(lang); }
   languages() { return this.stored.languages(); }
   conceptsFor(lang, token, stats) { return this._of(lang).conceptsFor(lang, token, stats); }
+  * conceptsForG(lang, token, stats) {
+    const of = this._of(lang);
+    return of.conceptsForG ? yield* of.conceptsForG(lang, token, stats) : of.conceptsFor(lang, token, stats);
+  }
   bytes() { return this.stored.bytes() + this.memory.bytes(); }
   close() {}
 }
@@ -396,12 +433,41 @@ function textIndexOf(store) {
   return index;
 }
 
+/**
+ * A token's concepts (index.conceptsFor), from the index's cache of the big ones (TOKEN_CACHE):
+ * a set of its own, which the caller may change
+ */
+function* tokenConcepts(index, lang, token, stats) {
+  const cache = index._tokenCache || (index._tokenCache = new Map());
+  const key = lang + '\u0000' + (token.whole ? '=' : '<') + token.word + '\u0000' + token.stem;
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit.bm.clone();
+  }
+  const bm = index.conceptsForG ? yield* index.conceptsForG(lang, token, stats) : index.conceptsFor(lang, token, stats);
+  if (bm.size >= TOKEN_CACHE_MIN && !cache.has(key)) {
+    const bytes = bm.getSerializationSizeInBytes('portable');
+    if (bytes <= TOKEN_CACHE_BYTES) {
+      cache.set(key, { bm: bm.clone(), bytes });
+      index._tokenCacheBytes = (index._tokenCacheBytes || 0) + bytes;
+      while (cache.size > TOKEN_CACHE || index._tokenCacheBytes > TOKEN_CACHE_BYTES) {
+        const [oldest, entry] = cache.entries().next().value;
+        cache.delete(oldest);
+        index._tokenCacheBytes -= entry.bytes;
+      }
+    }
+  }
+  return bm;
+}
+
 /** the concepts with a word for each token (before checking that they are in one name) */
 function* candidates(index, lang, tokens, stats) {
   let bm = null;
   for (let i = 0; i < tokens.length && (!bm || bm.size); i++) {
     if (i) yield;
-    const t = index.conceptsFor(lang, tokens[i], stats);
+    const t = yield* tokenConcepts(index, lang, tokens[i], stats);
     bm = bm ? bm.andInPlace(t) : t;
   }
   return bm || new RoaringBitmap32();

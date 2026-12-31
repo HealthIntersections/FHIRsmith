@@ -3,7 +3,7 @@
 /**
  * The urls, names and descriptions of the concept maps a sqlite-v2 file defines (meta implicitMaps,
  * and a SNOMED CT edition's maps from alternate identifiers). The tx server serves these maps
- * (implicit-resources.js, snomed.js) and the mappings module loads them (mappings/cs-v2.js): both
+ * (implicit-resources.js, snomed.js) and the mappings module loads them (tx/view/cs-v2.js): both
  * name them here, so a map is the same map in both. `name` is the code system's name, `version` its
  * version.
  *

@@ -2,7 +2,7 @@ const auth = require('../../library/security/auth');
 const MappingsModule = require('../../mappings/mappings');
 const { Proposals } = require('../../mappings/proposals');
 const { Scores, POINTS, REFRESH_MS } = require('../../mappings/scores');
-const pages = require('../../mappings/pages');
+const pages = require('../../tx/view/pages');
 
 /** a database that keeps user_score rows (the unique key: user, action, subject) */
 function fakeDb(rows = []) {

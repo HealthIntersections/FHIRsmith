@@ -295,6 +295,7 @@ class Library {
     // Only synchronous initialization here
     this.codeSystemFactories = new Map();
     this.codeSystemProviders = [];
+    this.sctSemanticTags = []; // {version, tags} for each SNOMED CT file loaded
     this.valueSetProviders = [];
     this.conceptMapProviders = [];
     this.oclProviderSets = new Map();
@@ -426,6 +427,8 @@ class Library {
         throw error;
       }
     }
+    this.#addSemanticTagCodeSystem();
+
     this.log.info('Loading Packages');
     this.#logPackagesHeader();
 
@@ -514,6 +517,24 @@ class Library {
         seen.set(prefix, source);
       }
     }
+  }
+
+  /**
+   * The code system of SNOMED CT semantic tags, derived from the SNOMED CT files that were loaded
+   * (tx/sqlite-v2/sct-semantic-tags.js). Nothing is added if no SNOMED CT file was loaded
+   */
+  #addSemanticTagCodeSystem() {
+    if (this.sctSemanticTags.length === 0) {
+      return; // (and nothing of sqlite-v2 is loaded for a library that doesn't use it)
+    }
+    const json = require('./sqlite-v2/sct-semantic-tags').semanticTagCodeSystem(this.sctSemanticTags);
+    if (!json) {
+      return;
+    }
+    const cp = new ListCodeSystemProvider();
+    cp.codeSystems.push(new CodeSystem(json));
+    this.codeSystemProviders.push(cp);
+    this.log.info(`SNOMED CT semantic tags: ${json.concept.length} from ${this.sctSemanticTags.length} file(s)`);
   }
 
   async processSource(source, packageManager, mode) {
@@ -1207,6 +1228,11 @@ class Library {
     }
     this.registerProvider(fn, factory, isDefault);
     this.#syndicateBinary(type, fn, factory);
+    // SNOMED CT: the semantic tags of this file, for the code system of them (#addSemanticTagCodeSystem)
+    const sctTags = require('./sqlite-v2/sct-semantic-tags');
+    if (factory.system() === sctTags.SCT && factory.store && factory.store.db) {
+      this.sctSemanticTags.push({ version: factory.version(), tags: sctTags.semanticTags(factory.store) });
+    }
   }
 
   /**

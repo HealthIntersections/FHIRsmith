@@ -171,7 +171,7 @@ test('the maps are found by URL', async () => {
 });
 
 test('the mappings module loads the maps with the url, name and description the tx server gives them', async () => {
-  const { v2Source } = require('../../mappings/cs-v2');
+  const { v2Source } = require('../../tx/view/cs-v2');
   const s = v2Source(path.join(dir, 'omop.db'));
   const seen = [];
   try {
@@ -187,7 +187,7 @@ test('the mappings module loads the maps with the url, name and description the 
     s.close();
   }
   // the count the terminology files page shows is the maps there are
-  expect(require('../../mappings/cs-v2').readV2Header(path.join(dir, 'omop.db')).fileMaps).toBe(seen.length);
+  expect(require('../../tx/view/cs-v2').readV2Header(path.join(dir, 'omop.db')).fileMaps).toBe(seen.length);
   // the maps, within and through kinds are all there
   expect(seen).toEqual(expect.arrayContaining([`${CM}maps-to`, `${CM}44819098-maps-to-44819097`]));
   expect(seen.some((u) => u.startsWith(`${CM}to-`))).toBe(true);

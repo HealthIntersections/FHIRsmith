@@ -12,7 +12,7 @@
  * @module mappings/proposal-store
  */
 
-const { STATE, likeEscape } = require('./cs-store');
+const { STATE, likeEscape } = require('../tx/view/cs-store');
 const { elementJson, targetCodes, CLOSED_STATUSES, STATUSES } = require('./proposal-content');
 
 const PAGE = 50;

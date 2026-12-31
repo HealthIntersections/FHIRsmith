@@ -33,11 +33,18 @@
  * used and the major page faults it took meanwhile, the process's RSS and swap, and the
  * machine's pressure (PSI: cpu, io, memory) and free memory. CPU time going up is native work;
  * D with page faults is the disk or memory; R with little CPU time is a starved machine.
+ *
+ * And it says which kind of stall it was (slice-meter.js): one operation's step that held the loop
+ * (a step to fix: the stack shows where), or load - many operations, each pausing as it should,
+ * whose steps ran one after another in one turn of the loop (a burst of requests: nothing to fix).
+ * The verdict ends the file; a stall that was load is logged as a line of information, not a
+ * warning.
  */
 
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { readProcState, describeProcState } = require('./proc-state');
+const sliceMeter = require('./slice-meter');
 
 const MAX_SAMPLES = 5;
 const MAX_FRAMES = 40;
@@ -95,15 +102,20 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
   timer.unref();
 
   const worker = new Worker(path.join(__dirname, 'stall-watchdog-worker.js'), {
-    workerData: { buffer, thresholdMs, checkMs: everyMs, dir, label: String(label).replace(/[^A-Za-z0-9_-]/g, '_'), maxSamples: MAX_SAMPLES, sampleTimeoutMs: SAMPLE_TIMEOUT_MS,
+    workerData: { buffer, meter: sliceMeter.buffer, thresholdMs, checkMs: everyMs, dir, label: String(label).replace(/[^A-Za-z0-9_-]/g, '_'), maxSamples: MAX_SAMPLES, sampleTimeoutMs: SAMPLE_TIMEOUT_MS,
       stackExpression: STACK_EXPRESSION.replaceAll('MAX_FRAMES', String(MAX_FRAMES)) }
   });
   worker.unref();
   worker.on('message', (m) => {
     const secs = Math.round((m.until - m.since) / 1000);
+    if (m.verdict && m.verdict.kind === 'load' && log.info) {
+      log.info(`The event loop was busy for about ${secs}s (from ${new Date(m.since).toISOString()}): ${m.verdict.text} (${m.file})`);
+      return;
+    }
     const top = m.samples.filter(s => s.frames).map(s => '  ' + Math.round(s.blockedMs / 1000) + 's: ' + s.frames.slice(0, 6).join(' < '));
     log.warn(`The event loop was blocked for about ${secs}s (from ${new Date(m.since).toISOString()}). ` +
-      `${m.samples.length} stack sample(s) in ${m.file}` + (m.proc ? '\n  over the stall: ' + m.proc : '') + (top.length ? '\n' + top.join('\n') : ''));
+      `${m.samples.length} stack sample(s) in ${m.file}` + (m.verdict ? '\n  ' + m.verdict.text : '') +
+      (m.proc ? '\n  over the stall: ' + m.proc : '') + (top.length ? '\n' + top.join('\n') : ''));
   });
   worker.on('error', (e) => log.error(`The event loop watchdog failed: ${e.message}`));
 

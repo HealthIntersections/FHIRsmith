@@ -1,7 +1,8 @@
 # Snapshot generation
 
 A port of the R6 snapshot generator in org.hl7.fhir.core (`org.hl7.fhir.services`,
-`conformance/profile`, core commit 225518545f), so that FHIRsmith generates the snapshots Java
+`conformance/profile`, core commit 225518545f, with the changes to the generator up to
+2027-01-01: the slicing and reslicing work after core commit 8d5430da19, and the checks on what a profile can change from its base), so that FHIRsmith generates the snapshots Java
 does. It is tested by the R6 snapshot generation tests in fhir-test-cases
 (`r6/snapshot-generation`, `tests/library/fhir/snapshot-generation.test.js`).
 

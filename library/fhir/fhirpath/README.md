@@ -322,6 +322,7 @@ object with the methods of Java's `IHostApplicationServices`; `base-host-service
 | `fhirpath-checker.js`, `type-details.js` | the class, the services, and type checking |
 | `fhirpath-execute.js`, `fhirpath-operators.js`, `fhirpath-functions.js`, `fhirpath-strings.js`, `fhirpath-conversions.js`, `fhirpath-documents.js` | evaluation |
 | `date-time.js` | dates and times with their precision |
+| `date-arithmetic.js` | adding a quantity to a date, date-time or time, and subtracting one (on the text of the value: the result keeps its precision and time zone offset) |
 | `base-host-services.js`, `tx-server-terminology.js` | services |
 | `../element-model.js` | `Element` |
 | `../stored-structures.js`, `../structures/` | the R4 and R5 definitions |

@@ -648,7 +648,7 @@ The `snomed` grammar also has maps that no meta key names (`snomed.js`), from th
 - `<edition version>?fhir_cm=edition/<module>`: to an edition this one depends on, from the
   concept definitions.
 
-The mappings module loads a file's maps with the code system (`mappings/cs-v2.js` `maps()`): those
+The mappings module loads a file's maps with the code system (`tx/view/cs-v2.js` `maps()`): those
 of `implicitMaps` (`within` and `through` included: a `through` map for each two systems a code maps
 between), and the alternate identifier maps (not the edition translations: they are computed, not
 rows).

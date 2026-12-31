@@ -85,11 +85,12 @@ function isWhitespace(ch) {
 
 /** Java Utilities.rightTrim */
 function rightTrim(s) {
+  // i is the last character that is not white space, or -1 if there is none
   let i = s.length - 1;
-  while (i > 0 && isWhitespace(s.charAt(i))) {
+  while (i >= 0 && isWhitespace(s.charAt(i))) {
     i--;
   }
-  return i === 0 ? '' : s.substring(0, i + 1);
+  return i < 0 ? '' : s.substring(0, i + 1);
 }
 
 function isAlphabetic(c) {
@@ -541,10 +542,24 @@ class ProfileUtilitiesPart2 {
     return c1.type === c2.type && c1.path === c2.path;
   }
 
+  isWeakerBinding(derived, base) {
+    return this.bindingRank(derived) < this.bindingRank(base);
+  }
+
+  bindingRank(strength) {
+    switch (strength) {
+    case 'required': return 4;
+    case 'extensible': return 3;
+    case 'preferred': return 2;
+    case 'example': return 1;
+    default: return 0;
+    }
+  }
+
   /** the slicing rules codes (or null) */
   ruleMatches(diff, base) {
     return (diff === null || diff === undefined) || (base === null || base === undefined) || (diff === base) || (base === 'open') ||
-      ((diff === 'openAtEnd' && base === 'closed'));
+      ((diff === 'closed' && base === 'openAtEnd')); // (can be closed, but not opened)
   }
 
   isSlicedToOneOnly(e) {
@@ -666,9 +681,13 @@ class ProfileUtilitiesPart2 {
     return true;
   }
 
-  updateFromObligationProfiles(base) {
+  /**
+   * @param obligationProfiles the obligation profiles that the profile whose snapshot is being generated inherits
+   *   from (see generateSnapshot)
+   */
+  updateFromObligationProfiles(base, obligationProfiles) {
     const obligationProfileElements = [];
-    for (const sd of this.obligationProfiles) {
+    for (const sd of obligationProfiles) {
       const ed = M.elementById(sd, base.id);
       if (ed) {
         obligationProfileElements.push(ed);
@@ -782,7 +801,9 @@ class ProfileUtilitiesPart2 {
       // e.g. a uri and a canonical with the same value
       return stringsEqual(nodePrimitiveValue(v1), nodePrimitiveValue(v2));
     }
-    if (v1.prim !== v2.prim) {
+    // Java's sameValueDeep: the same type, the same primitive values as they are written (which is what the JSON
+    // has), and the same children
+    if (v1.prim !== v2.prim || v1.type !== v2.type) {
       return false;
     }
     return M.equalsDeep(v1.obj, v2.obj);
@@ -828,7 +849,7 @@ class ProfileUtilitiesPart2 {
     return true;
   }
 
-  updateFromDefinition(dest, source, pn, trimDifferential, purl, srcSD, derivedSrc, path, mappings, fromSlicer) {
+  updateFromDefinition(dest, source, pn, trimDifferential, purl, srcSD, derivedSrc, path, mappings, fromSlicer, obligationProfiles) {
     M.setUserData(source, UDN.SNAPSHOT_GENERATED_IN_SNAPSHOT, dest);
     // we start with a clone of the base profile ('dest') and we copy from the profile ('source')
     // over the top for anything the source has
@@ -838,7 +859,7 @@ class ProfileUtilitiesPart2 {
     M.setUserData(derived, UDN.SNAPSHOT_DERIVATION_POINTER, base);
     const isExtension = this.checkExtensionDoco(base);
     const obligationProfileElements = [];
-    for (const sd of this.obligationProfiles) {
+    for (const sd of obligationProfiles) {
       const ed = M.elementById(sd, base.id);
       if (ed) {
         obligationProfileElements.push(ed);
@@ -1021,7 +1042,8 @@ class ProfileUtilitiesPart2 {
 
       if (M.has(derived, 'min')) {
         if (!M.compareDeep(M.el(derived, 'min'), M.el(base, 'min'), false)) {
-          if ((derived.min ?? 0) < (base.min ?? 0) && !M.has(derived, 'sliceName')) { // in a slice, minimum cardinality rules do not apply
+          // (a new slice can have a lower minimum than the element it is a slice of. A slice that the base defines can't go below its own minimum)
+          if ((derived.min ?? 0) < (base.min ?? 0) && (!M.has(derived, 'sliceName') || M.hasUserData(base, M.UserDataNames.SNAPSHOT_INHERITED_INLINE_EXTENSION))) { // (the flag is set while a slice that the base defines is being constrained)
             this.addMessage(vm('ProfileValidator', 'business-rule', pn + '.' + source.path, 'Element ' + base.path + ': derived min (' + String(derived.min ?? 0) + ') cannot be less than the base min (' + String(base.min ?? 0) + ') in ' + M.versionedUrl(srcSD), 'error'));
           }
           M.copyEl(derived, 'min', base);
@@ -1250,7 +1272,13 @@ class ProfileUtilitiesPart2 {
         }
 
         if (!M.has(base, 'binding') || !M.compareDeep(derived.binding, base.binding, false)) {
-          if (M.has(base, 'binding') && base.binding.strength === 'required' && derived.binding.strength !== 'required') {
+          // a binding can be made stronger, not weaker (required > extensible > preferred > example). A binding that
+          // states no strength changes nothing about it: the element gets the strength of the base (which is all there
+          // is, if the binding is only here because an obligation profile has one for the element)
+          // (an obligation profile states a binding only to add additional bindings, and the strength it has to give is
+          // not a statement about the element: for one of those, only a change from required is refused, as before)
+          if (M.has(base, 'binding') && M.has(base.binding, 'strength') && M.has(derived.binding, 'strength') && this.isWeakerBinding(derived.binding.strength, base.binding.strength)
+              && (base.binding.strength === 'required' || !this.constructor.isObligationProfile(derivedSrc))) {
             this.addMessage(vm('ProfileValidator', 'business-rule', pn + '.' + derived.path, 'illegal attempt to change the binding on ' + derived.path + ' from ' + this.describeStrength(base.binding) + ' to ' + this.describeStrength(derived.binding), 'error'));
             //            throw new DefinitionException("StructureDefinition "+pn+" at "+derived.getPath()+": illegal attempt to change a binding from "+base.getBinding().getStrength().toCode()+" to "+derived.getBinding().getStrength().toCode());
           } else if (M.has(base, 'binding') && M.has(derived, 'binding') && base.binding.strength === 'required' && M.has(base.binding, 'valueSet') && M.has(derived.binding, 'valueSet')) {
@@ -2265,10 +2293,10 @@ class ProfileUtilitiesPart2 {
       }
       this.generateIds(M.list(sd.differential, 'element'), sd.url, sd.type, sd);
     }
-    if (!checkFirst || !M.has(sd, 'snapshot') || this.hasMissingIds(M.items(sd.snapshot, 'element'))) {
-      if (!sd.snapshot) {
-        sd.snapshot = {};
-      }
+    // (Java's getSnapshot() makes an empty snapshot, which doesn't count as one - hasSnapshot() is false, and it's not
+    // serialised. An empty object here would count: the context would take the profile to have a snapshot already,
+    // and never generate one. So a profile with no snapshot is left without one - there are no ids to set in it)
+    if (M.has(sd, 'snapshot') && (!checkFirst || this.hasMissingIds(M.items(sd.snapshot, 'element')))) {
       this.generateIds(M.list(sd.snapshot, 'element'), sd.url, sd.type, sd);
     }
   }

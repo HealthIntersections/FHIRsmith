@@ -24,7 +24,7 @@
 const express = require('express');
 const auth = require('../library/security/auth');
 const pp = require('./proposal-pages');
-const { lineLabel } = require('./pages');
+const { lineLabel } = require('../tx/view/pages');
 const { ProposalStore } = require('./proposal-store');
 const { ACCEPTED_STATUSES } = require('./scores');
 const {

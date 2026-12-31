@@ -1,4 +1,4 @@
-// The code system browser (mappings/pages.js browserPage): the search on the left fetches its
+// The code system browser (tx/view/pages.js browserPage): the search on the left fetches its
 // results as the user types, and a code chosen on the left (or a parent, child or version on the
 // right) is fetched into the right without reloading the page. Every state is a URL (pushState),
 // and the page works without this script (the forms and links reload it).
@@ -9,7 +9,7 @@
     return;
   }
   var lineId = browser.getAttribute('data-line');
-  var base = '/mappings/cs/' + lineId;
+  var base = (browser.getAttribute('data-base') || '/mappings') + '/cs/' + lineId;
   var q = document.getElementById('cs-q');
   var all = document.getElementById('cs-all');
   var versionSelect = document.getElementById('cs-version');

@@ -1,4 +1,4 @@
-// Tables that sort by a column and filter by text (mappings/pages.js): a table.mappings-sortable
+// Tables that sort by a column and filter by text (tx/view/pages.js): a table.mappings-sortable
 // sorts on a click on a column's heading (again: the other way): text ignoring case (and numbers
 // in it by their value), and cells with data-sort by that number. With data-filter="{key}" it has
 // a filter box above it, kept in localStorage under that key; a row matches on its text and its

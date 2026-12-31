@@ -345,6 +345,8 @@ class ProfilePathProcessor {
     this.sourceStructureDefinition = null;
     this.derived = null;
     this.slicing = null;
+    /** the obligation profiles that the profile whose snapshot is being generated inherits from. Never changed */
+    this.obligationProfiles = null;
   }
 
   static getInstance(profileUtilities) {
@@ -420,6 +422,10 @@ class ProfilePathProcessor {
     return this._with('slicing', v);
   }
 
+  withObligationProfiles(v) {
+    return this._with('obligationProfiles', v);
+  }
+
   // ---- Lombok @Getter ----
 
   getProfileUtilities() {
@@ -482,6 +488,10 @@ class ProfilePathProcessor {
     return this.derived;
   }
 
+  getObligationProfiles() {
+    return this.obligationProfiles;
+  }
+
   getSlicing() {
     return this.slicing;
   }
@@ -495,7 +505,7 @@ class ProfilePathProcessor {
     return els(this.getDifferential());
   }
 
-  static processPaths(profileUtilities, base, derived, url, webUrl, differential, baseSnapshot, mapHelper) {
+  static processPaths(profileUtilities, base, derived, url, webUrl, differential, baseSnapshot, mapHelper, obligationProfiles) {
 
     const cursors = new ProfilePathProcessorState(
       base,
@@ -521,6 +531,7 @@ class ProfilePathProcessor {
       .withSourceStructureDefinition(base)
       .withDerived(derived)
       .withSlicing(new PathSlicingParams())
+      .withObligationProfiles(obligationProfiles)
       .processPathsInner(cursors, mapHelper, null);
 
   }
@@ -546,8 +557,9 @@ class ProfilePathProcessor {
       const diffMatches = pu.getDiffMatches(this.getDifferential(), currentBasePath, cursors.diffCursor, this.diffLimit, this.getProfileName()); // get a list of matching elements in scope
 
       const dc = cursors.diffCursor;
-      // in the simple case, source is not sliced.
-      if (!M.has(currentBase, 'slicing') || currentBasePath === this.getSlicing().getPath()) {
+      // in the simple case, source is not sliced. A slice that has a slicing is resliced: that slicing is for its reslices, which
+      // are its siblings, and they are dealt with by the slicer, so the slice itself is a simple case too
+      if (!M.has(currentBase, 'slicing') || M.has(currentBase, 'sliceName') || currentBasePath === this.getSlicing().getPath()) {
         const currentRes = this.processSimplePath(currentBase, currentBasePath, diffMatches, typeList, cursors, mapHelper, first ? slicerElement : null, first);
         if (res === null) {
           res = currentRes;
@@ -637,11 +649,16 @@ class ProfilePathProcessor {
       throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.DIFFERENTIAL_DOES_NOT_HAVE_A_SLICE__B_OF_____IN_PROFILE_, currentBase.path, cursors.baseCursor, this.getBaseLimit(), cursors.diffCursor, this.getDiffLimit(), this.getUrl(), currentBasePath));
 
     // well, if it passed those preconditions then we slice the dest.
+    // The first of the elements in the differential is the slicer, unless it's a slice. A slice of an extension that has a slicing
+    // is being resliced: its slicing used to be taken for the slicing of the slicer, which lost the slicing by url, and the
+    // slice lost its own. The slicer is sliced by url, as always, and the slicing stays on the slice (see setSliceSlicing).
+    // Anything other than an extension has no slicing but the one the slice has, and that is still taken for the slicer
+    const slicerInDiff = M.has(diffMatches[0], 'slicing') && !(M.has(diffMatches[0], 'sliceName') && pu.isExtension(currentBase));
     let start = 0;
     const newBaseLimit = pu.findEndOfElement(cursors.base, cursors.baseCursor);
 //          if (diffMatches.size() > 1 && diffMatches.get(0).hasSlicing() && differential.getElementList().indexOf(diffMatches.get(1)) > differential.getElementList().indexOf(diffMatches.get(0))+1) {
     let slicerElement;
-    if (diffMatches.length > 1 && M.has(diffMatches[0], 'slicing') && (newBaseLimit > cursors.baseCursor || (diffMatches.length > 1 ? diffEls.indexOf(diffMatches[1]) : -1) > (diffMatches.length > 0 ? diffEls.indexOf(diffMatches[0]) : -1) + 1)) { // there's a default set before the slices
+    if (diffMatches.length > 1 && slicerInDiff && (newBaseLimit > cursors.baseCursor || (diffMatches.length > 1 ? diffEls.indexOf(diffMatches[1]) : -1) > (diffMatches.length > 0 ? diffEls.indexOf(diffMatches[0]) : -1) + 1)) { // there's a default set before the slices
       const newDiffCursor = diffEls.indexOf(diffMatches[0]);
       const newDiffLimit = pu.findEndOfElement(this.getDifferential(), newDiffCursor);
       const ncursors = new ProfilePathProcessorState(cursors.baseSource, cursors.base, cursors.baseCursor, newDiffCursor, cursors.contextName, cursors.resultPathBase);
@@ -662,17 +679,25 @@ class ProfilePathProcessor {
       setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
       pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
 
-      if (!M.has(diffMatches[0], 'slicing')) {
+      if (!slicerInDiff) {
         outcome.slicing = pu.makeExtensionSlicing();
         M.setUserData(outcome, M.UserDataNames.SNAPSHOT_auto_added_slicing, true);
+        // a slice with a slicing of its own is being resliced, and the differential has to show both slicings, as it does
+        // when the base is sliced already (see processPathWithSlicedBase): an error, and the generation goes on (#2596)
+        this.checkSliceSlicingsHaveSlicer(diffMatches, outcome.slicing);
       } else {
         outcome.slicing = M.copy(diffMatches[0].slicing);
         for (let i = 1; i < diffMatches.length; i++) {
           if (M.has(diffMatches[i], 'slicing')) {
             if (!this.slicingMatches(diffMatches[0].slicing, diffMatches[i].slicing)) {
-              pu.getMessages().push(makeValidationMessage('InstanceValidator', 'business-rule', diffMatches[0].path,
-                pu.getContext().formatMessage(I18nConstants.ATTEMPT_TO_CHANGE_SLICING, diffMatches[0].id, this.slicingSummary(diffMatches[0].slicing), diffMatches[i].id, this.slicingSummary(diffMatches[i].slicing)),
-                'error'));
+              // a different slicing on a slice doesn't change the slicing that the slice is part of: it says how the slice is resliced
+              // (FHIR-60572). That's kept in the snapshot (see setSliceSlicing), and it does nothing until the slice has reslices
+              // (see ProfileUtilities.checkSliceSlicings)
+              if (!M.has(diffMatches[i], 'sliceName')) {
+                pu.getMessages().push(makeValidationMessage('InstanceValidator', 'business-rule', diffMatches[0].path,
+                  pu.getContext().formatMessage(I18nConstants.ATTEMPT_TO_CHANGE_SLICING, diffMatches[0].id, this.slicingSummary(diffMatches[0].slicing), diffMatches[i].id, this.slicingSummary(diffMatches[i].slicing)),
+                  'error'));
+              }
             } else {
               pu.getMessages().push(makeValidationMessage('InstanceValidator', 'business-rule', diffMatches[0].path,
                 pu.getContext().formatMessage(I18nConstants.SLICING_RESTATED_REDUNDANTLY, diffMatches[0].id, this.slicingSummary(diffMatches[0].slicing), diffMatches[i].id),
@@ -697,7 +722,7 @@ class ProfilePathProcessor {
         if (typeProfileForRoot !== null) {
           this.mergeTypeProfileRoot(outcome, typeProfileForRoot, this.getProfileName() + '.' + outcome.path, typeProfileStatus);
         }
-        pu.updateFromDefinition(outcome, diffMatches[0], this.getProfileName(), this.isTrimDifferential(), this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(diffMatches[0]), mapHelper, false);
+        pu.updateFromDefinition(outcome, diffMatches[0], this.getProfileName(), this.isTrimDifferential(), this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(diffMatches[0]), mapHelper, false, this.getObligationProfiles());
         this.markTypeProfileConstraints(outcome, currentBase, typeProfileStatus);
         if (!M.has(outcome, 'contentReference') && !M.has(outcome, 'type') && outcome.path.includes('.')) {
           throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.NOT_DONE_YET));
@@ -894,11 +919,138 @@ class ProfilePathProcessor {
   }
 
   diffPath(ed) {
-    return 'StructureDefinition.differential.element[' + els(this.differential).indexOf(ed) + ']';
+    // the index in the differential of the profile. This differential is a copy of that one, and elements may have been
+    // added to it (see SnapshotGenerationPreProcessor): they are not counted, and one of them gets the index of what follows it
+    let index = 0;
+    let copy = false;
+    for (const t of els(this.differential)) {
+      if (M.hasUserData(t, M.UserDataNames.SNAPSHOT_diff_source)) {
+        copy = true;
+        break;
+      }
+    }
+    if (!copy) {
+      return 'StructureDefinition.differential.element[' + els(this.differential).indexOf(ed) + ']';
+    }
+    for (const t of els(this.differential)) {
+      if (t === ed) {
+        break;
+      }
+      if (M.hasUserData(t, M.UserDataNames.SNAPSHOT_diff_source)) {
+        index++;
+      }
+    }
+    return 'StructureDefinition.differential.element[' + index + ']';
   }
 
   slicingSummary(s) {
     return slicingToString(s);
+  }
+
+  /**
+   * A slice can be sliced again (re-slicing): the slicing on the slice says how its reslices (phone/work, phone/home)
+   * are told apart, so it is kept in the snapshot. The slicing comes from the inherited slice and/or from the slice in
+   * the differential. A slicing on a slice that only restates the slicing of its slicer is not a re-slicing, and it is
+   * dropped. Anything else on the element is not a slice, and has no slicing here.
+   */
+  setSliceSlicing(outcome, inheritedSlice, diffSlice) {
+    const pu = this.profileUtilities;
+    const PU = PUClass();
+    delete outcome.slicing;
+    const fromBase = !!inheritedSlice && M.has(inheritedSlice, 'slicing');
+    const fromDiff = !!diffSlice && M.has(diffSlice, 'sliceName') && M.has(diffSlice, 'slicing');
+    if (!fromBase && !fromDiff) {
+      return;
+    }
+    let slicerSlicing = null;
+    for (const ed of els(this.getResult())) {
+      if (ed.path === outcome.path && !M.has(ed, 'sliceName') && M.has(ed, 'slicing')) {
+        slicerSlicing = ed.slicing; // the last one is the slicer of this slice
+      }
+    }
+    if (fromBase && !this.restatesSlicing(slicerSlicing, inheritedSlice.slicing)) {
+      outcome.slicing = M.copy(inheritedSlice.slicing);
+    }
+    if (fromDiff && !this.restatesSlicing(slicerSlicing, diffSlice.slicing)) {
+      if (!M.has(outcome, 'slicing')) {
+        outcome.slicing = M.copy(diffSlice.slicing);
+      } else {
+        // the slice is resliced in the base, and the differential has a slicing for it too. It can only add to the one it
+        // inherits, the same as for the slicing of a slicer. If it doesn't, that's an error, and the inherited one stands
+        const dSlice = diffSlice.slicing;
+        const bSlice = outcome.slicing;
+        let problem = null;
+        if (M.has(dSlice, 'ordered') && M.has(bSlice, 'ordered') && !pu.orderMatches(M.el(dSlice, 'ordered'), M.el(bSlice, 'ordered'))) {
+          problem = I18nConstants.SLICING_RULES_ON_DIFFERENTIAL__DO_NOT_MATCH_THOSE_ON_BASE___ORDER___;
+        } else if (!pu.discriminatorMatches(M.items(dSlice, 'discriminator'), M.items(bSlice, 'discriminator'))) {
+          problem = I18nConstants.SLICING_RULES_ON_DIFFERENTIAL__DO_NOT_MATCH_THOSE_ON_BASE___DISCIMINATOR___;
+        } else if (!pu.ruleMatches(dSlice.rules, bSlice.rules)) {
+          problem = I18nConstants.SLICING_RULES_ON_DIFFERENTIAL__DO_NOT_MATCH_THOSE_ON_BASE___RULE___;
+        }
+        if (problem === null) {
+          pu.updateFromSlicing(outcome.slicing, dSlice);
+        } else {
+          pu.addMessage(makeValidationMessage('ProfileValidator', 'business-rule', this.diffPath(diffSlice),
+            pu.getContext().formatMessage(problem, PU.summarizeSlicing(dSlice), PU.summarizeSlicing(bSlice), diffSlice.id, this.getUrl()), 'error'));
+        }
+      }
+    }
+  }
+
+  /**
+   * a slice element that the differential doesn't have, added for the rules it has for what is in the slice (see
+   * SnapshotGenerationPreProcessor.insertImpliedSliceElements): the slice has to exist already
+   */
+  checkNotImpliedSlice(diffItem) {
+    const pu = this.profileUtilities;
+    if (M.hasUserData(diffItem, M.UserDataNames.SNAPSHOT_IMPLIED_SLICE)) {
+      // an error, and the generation goes on (#2596): the slice is made as a new slice, with nothing but its name
+      pu.addMessage(makeValidationMessage('ProfileValidator', 'business-rule', 'StructureDefinition.differential',
+        pu.getContext().formatMessage(I18nConstants.SLICE_IMPLIED_NOT_FOUND, diffItem.id, this.getUrl()), 'error'));
+    }
+  }
+
+  /**
+   * for a new reslice (phone/work): the slice that it reslices (phone), from the snapshot so far, which it is built from. If
+   * there's no such slice, that's an error, and the generation goes on (#2596): the reslice is made as any other new slice is
+   */
+  findReslicedSlice(diffItem, id, lid) {
+    const pu = this.profileUtilities;
+    pu.generateIds(els(this.getResult()), this.getUrl(), this.getSourceStructureDefinition().type, this.getSourceStructureDefinition());
+    const baseId = id.substring(0, id.length - lid.length) + lid.substring(0, lid.lastIndexOf('/')); // phone/work/day reslices phone/work
+    const resliced = pu.getById(els(this.getResult()), baseId);
+    if (resliced === null || resliced === undefined) {
+      pu.addMessage(makeValidationMessage('ProfileValidator', 'business-rule', this.diffPath(diffItem),
+        pu.getContext().formatMessage(I18nConstants.SLICE_RESLICE_NO_PARENT, id, baseId, this.getUrl()), 'error'));
+      return null;
+    }
+    return resliced;
+  }
+
+  /**
+   * The differential doesn't have the slicer, and a slice has a slicing that isn't the slicing of the slicer: it is being
+   * resliced, and the differential has to show both slicings. That's an error, and the generation goes on (#2596), with the
+   * slicing kept as the reslicing of the slice (see setSliceSlicing). The slicer is named by the id that it has to be
+   * given: the id of the slice, without the name of the slice (the element in the base has no slice in its id)
+   */
+  checkSliceSlicingsHaveSlicer(diffMatches, slicerSlicing) {
+    const pu = this.profileUtilities;
+    const PU = PUClass();
+    for (const slice of diffMatches) {
+      if (M.has(slice, 'sliceName') && M.has(slice, 'slicing') && !this.slicingMatches(slicerSlicing, slice.slicing)) {
+        let slicerId = slice.path;
+        if (M.has(slice, 'id') && slice.id.lastIndexOf(':') > slice.id.lastIndexOf('.')) {
+          slicerId = slice.id.substring(0, slice.id.lastIndexOf(':'));
+        }
+        pu.addMessage(makeValidationMessage('ProfileValidator', 'business-rule', this.diffPath(slice),
+          pu.getContext().formatMessage(I18nConstants.SLICE_SLICING_WITHOUT_SLICER, slice.id, PU.summarizeSlicing(slice.slicing),
+            slicerId, PU.summarizeSlicing(slicerSlicing), this.getUrl()), 'error'));
+      }
+    }
+  }
+
+  restatesSlicing(slicerSlicing, slicing) {
+    return slicerSlicing !== null && slicerSlicing !== undefined && this.slicingMatches(slicerSlicing, slicing);
   }
 
   slicingMatches(s1, s2) {
@@ -1156,12 +1308,15 @@ class ProfilePathProcessor {
     const id = d0.id;
     const lid = pu.tail(id);
     const baseType0 = M.items(currentBase, 'type')[0];
-    if (lid.includes('/')) {
-      // the template comes from the snapshot of the base
-      pu.generateIds(els(this.getResult()), this.getUrl(), this.getSourceStructureDefinition().type, this.getSourceStructureDefinition());
-      const baseId = id.substring(0, id.length - lid.length) + lid.substring(0, lid.indexOf('/')); // this is wrong if there's more than one reslice (todo: one thing at a time)
-      template = pu.getById(els(this.getResult()), baseId);
-      templateSD = this.getSourceStructureDefinition();
+    const inheritedSlice = M.has(currentBase, 'sliceName') && currentBase.sliceName === d0.sliceName;
+    if (!inheritedSlice) {
+      this.checkNotImpliedSlice(d0);
+    }
+    if (lid.includes('/') && !inheritedSlice) {
+      // a new reslice: the template is the slice it reslices, from the snapshot so far. An inherited reslice is built
+      // from itself, like any other inherited slice - building it from its parent slice lost its own cardinality
+      template = this.findReslicedSlice(d0, id, lid); // if there isn't one, it's made as any other new slice is
+      templateSD = template === null ? null : this.getSourceStructureDefinition();
     } else if (M.has(d0, 'type')
       && d0types.length === 1
       && M.has(d0types[0], 'profile')
@@ -1299,10 +1454,10 @@ class ProfilePathProcessor {
       // differential is applied, since the differential overrides both the base and the type profile
       this.mergeTypeProfileRoot(outcome, typeProfileForRoot, this.getProfileName() + '.' + outcome.path, typeProfileStatus);
     }
-    if (M.has(currentBase, 'sliceName') && currentBase.sliceName === d0.sliceName) {
+    if (inheritedSlice) {
       M.setUserData(outcome, M.UserDataNames.SNAPSHOT_INHERITED_INLINE_EXTENSION, true); // constraining an existing slice - see checkExtensionDoco
     }
-    pu.updateFromDefinition(outcome, d0, this.getProfileName(), this.isTrimDifferential(), this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(d0), mapHelper, fromSlicer);
+    pu.updateFromDefinition(outcome, d0, this.getProfileName(), this.isTrimDifferential(), this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(d0), mapHelper, fromSlicer, this.getObligationProfiles());
     M.clearUserData(outcome, M.UserDataNames.SNAPSHOT_INHERITED_INLINE_EXTENSION);
     this.markTypeProfileConstraints(outcome, currentBase, typeProfileStatus);
 //          if (outcome.getPath().endsWith("[x]") && outcome.getTypeList().size() == 1 && !outcome.getTypeList().get(0).getCode().equals("*") && !diffMatches.get(0).hasSlicing()) // if the base profile allows multiple types, but the profile only allows one, rename it
@@ -1310,7 +1465,7 @@ class ProfilePathProcessor {
     if (!APPLY_PROPERTIES_FROM_SLICER && slicerElement && M.maxAsInt(outcome) > M.maxAsInt(slicerElement)) {
       M.setEl(outcome, 'max', M.el(slicerElement, 'max'));
     }
-    delete outcome.slicing;
+    this.setSliceSlicing(outcome, M.has(currentBase, 'sliceName') ? currentBase : null, d0);
     if (cursors.resultPathBase === null || cursors.resultPathBase === undefined)
       cursors.resultPathBase = outcome.path;
     else if (!outcome.path.startsWith(cursors.resultPathBase))
@@ -1698,7 +1853,7 @@ class ProfilePathProcessor {
     pu.updateConstraintSources(outcome, this.getSourceStructureDefinition().url);
     pu.checkExtensions(outcome);
     PUClass().markExtensions(outcome, false, cursors.baseSource);
-    pu.updateFromObligationProfiles(outcome);
+    pu.updateFromObligationProfiles(outcome, this.getObligationProfiles());
     pu.updateURLs(this.url, this.webUrl, outcome, cursors.baseSource, true);
     pu.markDerived(outcome);
     if (cursors.resultPathBase === null || cursors.resultPathBase === undefined)
@@ -1850,7 +2005,17 @@ class ProfilePathProcessor {
     // first - check that the slicing is ok
     const closed = currentBase.slicing?.rules === 'closed';
     let diffpos = 0;
-    if (M.has(diffMatches[0], 'slicing')) { // it might be null if the differential doesn't want to say anything about slicing
+    // the first of the elements in the differential is the slicer, unless it's a slice. A slice with a slicing used to be taken
+    // for the slicer, and its slicing for the slicing of the slicer
+    const slicerInDiff = !M.has(diffMatches[0], 'sliceName');
+    if (!slicerInDiff) {
+      // the differential doesn't restate the slicer. A slice that restates the slicing of the slicer says nothing, and nothing is
+      // said about it. A slice with any other slicing is being resliced, wherever it comes in the slices. Reslicing is confusing
+      // enough that the differential has to show both slicings: that's an error, and the generation goes on (#2596), with the
+      // slicing kept as the reslicing of the slice (see setSliceSlicing)
+      this.checkSliceSlicingsHaveSlicer(diffMatches, M.obj(currentBase, 'slicing'));
+    }
+    if (slicerInDiff && M.has(diffMatches[0], 'slicing')) { // it might be null if the differential doesn't want to say anything about slicing
 //            if (!isExtension)
 //              diffpos++; // if there's a slice on the first, we'll ignore any content it has
       const dSlice = M.obj(diffMatches[0], 'slicing');
@@ -1865,7 +2030,7 @@ class ProfilePathProcessor {
     let outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), cursors.baseSource, true);
     setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
     pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
-    if (M.has(diffMatches[0], 'slicing') || !M.has(diffMatches[0], 'sliceName')) {
+    if (slicerInDiff) {
       pu.updateFromSlicing(M.obj(outcome, 'slicing'), M.obj(diffMatches[0], 'slicing'));
       // a data type profile on the slicer (if it isn't already in the base): merge the constraints on its root (before the differential)
       const typeProfileStatus = new Map();
@@ -1873,11 +2038,8 @@ class ProfilePathProcessor {
       if (typeProfileForRoot !== null) {
         this.mergeTypeProfileRoot(outcome, typeProfileForRoot, this.getProfileName() + '.' + outcome.path, typeProfileStatus);
       }
-      pu.updateFromDefinition(outcome, diffMatches[0], this.getProfileName(), closed, this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(diffMatches[0]), mapHelper, false); // if there's no slice, we don't want to update the unsliced description
+      pu.updateFromDefinition(outcome, diffMatches[0], this.getProfileName(), closed, this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(diffMatches[0]), mapHelper, false, this.getObligationProfiles()); // if there's no slice, we don't want to update the unsliced description
       this.markTypeProfileConstraints(outcome, currentBase, typeProfileStatus);
-    // eslint-disable-next-line no-dupe-else-if -- as the Java (can't happen)
-    } else if (!M.has(diffMatches[0], 'sliceName')) {
-      M.setUserData(diffMatches[0], M.UserDataNames.SNAPSHOT_GENERATED_IN_SNAPSHOT, outcome); // because of updateFromDefinition isn't called
     } else {
       M.setUserData(outcome, M.UserDataNames.SNAPSHOT_auto_added_slicing, true);
     }
@@ -1891,7 +2053,7 @@ class ProfilePathProcessor {
     if (pu.hasInnerDiffMatches(this.getDifferential(), currentBasePath, cursors.diffCursor, this.getDiffLimit(), els(cursors.base), false)) {
       const newBaseLimit = pu.findEndOfElement(cursors.base, cursors.baseCursor);
       const ndx = diffEls.indexOf(diffMatches[0]);
-      const newDiffCursor = ndx + (M.has(diffMatches[0], 'slicing') ? 1 : 0);
+      const newDiffCursor = ndx + (slicerInDiff && M.has(diffMatches[0], 'slicing') ? 1 : 0);
       const newDiffLimit = pu.findEndOfElement(this.getDifferential(), ndx);
       if (newBaseLimit === cursors.baseCursor) {
         const cb = els(cursors.base)[cursors.baseCursor];
@@ -1949,7 +2111,7 @@ class ProfilePathProcessor {
       outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseItem), cursors.baseSource, true);
       pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
       setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
-      delete outcome.slicing;
+      this.setSliceSlicing(outcome, M.has(baseItem, 'sliceName') ? baseItem : null, null);
       PU.markExtensions(outcome, false, this.sourceStructureDefinition);
       if (!outcome.path.startsWith(cursors.resultPathBase))
         throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.ADDING_WRONG_PATH));
@@ -2032,15 +2194,15 @@ class ProfilePathProcessor {
   processNewSlice(diffItem, currentBase, currentBasePath, cursors, mapHelper) {
     const pu = this.profileUtilities;
     const diffEls = this.diffEls();
+    this.checkNotImpliedSlice(diffItem);
     const id = diffItem.id;
     const lid = pu.tail(id);
     let template = currentBase;
     let templateSD = cursors.baseSource;
     let sliceTemplate = null;
-    if (lid.includes('/')) {
-      pu.generateIds(els(this.getResult()), this.getUrl(), this.getSourceStructureDefinition().type, this.getSourceStructureDefinition());
-      const baseId = id.substring(0, id.length - lid.length) + lid.substring(0, lid.indexOf('/')); // this is wrong if there's more than one reslice (todo: one thing at a time)
-      template = pu.getById(els(this.getResult()), baseId);
+    const resliced = lid.includes('/') ? this.findReslicedSlice(diffItem, id, lid) : null;
+    if (resliced !== null) {
+      template = resliced;
       templateSD = this.getSourceStructureDefinition();
     } else {
       // the new slice is built from what the other slices were built from, not from the slicer (see findSliceTemplate)
@@ -2059,7 +2221,7 @@ class ProfilePathProcessor {
     //            outcome = updateURLs(url, diffItem.copy());
     setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
     pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
-    delete outcome.slicing;
+    this.setSliceSlicing(outcome, null, diffItem); // not from the template: for a reslice, that's the slice it reslices
     outcome.min = 0; // we're in a slice, so it's only a mandatory if it's explicitly marked so
     if (!outcome.path.startsWith(cursors.resultPathBase))
       throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.ADDING_WRONG_PATH));
@@ -2071,7 +2233,7 @@ class ProfilePathProcessor {
     if (typeProfileForRoot !== null) {
       this.mergeTypeProfileRoot(outcome, typeProfileForRoot, this.getProfileName() + '.' + outcome.path + ':' + diffItem.sliceName, typeProfileStatus);
     }
-    pu.updateFromDefinition(outcome, diffItem, this.getProfileName(), this.isTrimDifferential(), this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(diffItem), mapHelper, false);
+    pu.updateFromDefinition(outcome, diffItem, this.getProfileName(), this.isTrimDifferential(), this.getUrl(), this.getSourceStructureDefinition(), this.getDerived(), this.diffPath(diffItem), mapHelper, false, this.getObligationProfiles());
     if (pu.isExtension(currentBase)) {
       this.checkNewExtensionSlice(diffItem, M.items(outcome, 'type'));
     }
@@ -2633,6 +2795,8 @@ class ProfilePathProcessor {
         if (!outcome.path.startsWith(cursors.resultPathBase))
           throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.ADDING_WRONG_PATH_IN_PROFILE___VS_, this.getProfileName(), outcome.path, cursors.resultPathBase));
         PUClass().markExtensions(outcome, false, this.sourceStructureDefinition);
+        // (the obligations that the profile inherits for this element: it is not in the differential, but it gets them all the same)
+        pu.updateFromObligationProfiles(outcome, this.getObligationProfiles());
         this.addToResult(outcome); // so we just copy it in
         M.setUserData(outcome, M.UserDataNames.SNAPSHOT_BASE_MODEL, this.getSourceStructureDefinition().url);
         M.setUserData(outcome, M.UserDataNames.SNAPSHOT_BASE_PATH, cursors.resultPathBase);

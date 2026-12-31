@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const Database = require('../../library/sql/better-sqlite3');
 const { makeV2File } = require('./v2-file');
-const { v2Source, readV2Header, readV2HeaderOffThread } = require('../../mappings/cs-v2');
+const { v2Source, readV2Header, readV2HeaderOffThread } = require('../../tx/view/cs-v2');
 
 /**
  * The maps a file source gives (maps(): an async generator, each group's elements batches read from a
@@ -29,9 +29,9 @@ async function allOf(generator) {
   }
   return out;
 }
-const { closureOf } = require('../../mappings/cs-content');
+const { closureOf } = require('../../tx/view/cs-content');
 const { ServerFiles, safeName } = require('../../mappings/server-files');
-const { releaseOrder } = require('../../mappings/cs-store');
+const { releaseOrder } = require('../../tx/view/cs-store');
 
 let dir;
 beforeAll(() => {
@@ -122,12 +122,12 @@ describe('mappings: reading a terminology file', () => {
       expect(maps.map(m => m.header.title)).toEqual(['Ex to http://other.org', 'Ex: Alpha']);
       expect(JSON.parse(maps[0].header.resource).title).toBe('Ex to http://other.org');
       // the titles alone (for the maps loaded before they had them): every map the file plans, without reading its rows
-      const titles = require('../../mappings/cs-v2').readV2MapTitles(file);
+      const titles = require('../../tx/view/cs-v2').readV2MapTitles(file);
       expect(titles).toEqual(expect.arrayContaining([
         { url: 'http://example.org/cm/other', version: '1.0', title: 'Ex to http://other.org' },
         { url: 'http://example.org/v2?fhir_cm=A', version: '1.0', title: 'Ex: Alpha' }]));
-      expect(await require('../../mappings/cs-v2').readV2MapTitlesOffThread(file)).toEqual(titles);
-      expect(require('../../mappings/cs-v2').readV2MapTitles(path.join(dir, 'missing.db'))).toBeNull();
+      expect(await require('../../tx/view/cs-v2').readV2MapTitlesOffThread(file)).toEqual(titles);
+      expect(require('../../tx/view/cs-v2').readV2MapTitles(path.join(dir, 'missing.db'))).toBeNull();
       const [other, assoc] = maps;
       // a group for each version the rows name; the file's equivalences as R5 relationships from its side
       expect(other.groups.map(g => [g.seq, g.source, g.target])).toEqual([

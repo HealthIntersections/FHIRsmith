@@ -88,6 +88,14 @@ function snapshotGenerator(options = {}) {
     pu.setForPublication(!!options.forPublication);
     pu.setSuppressedMappings(options.suppressedMappings || []);
     pu.setXver(context.xverManager);
+    // an element with no path (or an empty one) can't be placed, and sorting the differential would just leave it
+    // out: the profile would then be used without what that element says. So it's refused here, before anything
+    // is generated, and the profile has no snapshot
+    for (const ed of M.items(out.differential || {}, 'element')) {
+      if (!M.has(ed, 'path') || ed.path === '') {
+        throw new M.DefinitionException(context.formatMessage(I18nConstants.NO_PATH_ON_ELEMENT_IN_DIFFERENTIAL_IN_, out.url));
+      }
+    }
     if (sd.derivation === 'constraint') {
       pu.sortDifferential(sd, out, out.url, errors, true);
     }

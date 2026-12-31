@@ -33,6 +33,23 @@ const ER_DUP_ENTRY = 1062;
 // placeholders in one statement: MySQL allows 65,535
 const MAX_PARAMS = 60000;
 
+/**
+ * Where MySQL's SQL and SQLite's (db-sqlite.js) differ: the stores ask the database's dialect
+ */
+const DIALECT = Object.freeze({
+  name: 'mysql',
+  now: 'NOW(3)',
+  insertIgnore: 'INSERT IGNORE',
+  forUpdate: ' FOR UPDATE',
+  // (backslash is LIKE's escape character already)
+  likeEscape: '',
+  charLength: (x) => `CHAR_LENGTH(${x})`,
+  // compared exactly, whatever the collation of what it is compared with
+  exact: (x) => `(${x} COLLATE utf8mb4_bin)`,
+  /** A column's values that start with a text (the column's own collation decides how exactly) */
+  startsWith: (column, text) => ({ sql: `${column} LIKE ?`, params: [text.replace(/[\\%_]/g, c => '\\' + c) + '%'] })
+});
+
 function wrapError(err, sql) {
   if (err && err.errno === ER_DUP_ENTRY) {
     err.unique = true;
@@ -49,6 +66,7 @@ function wrapError(err, sql) {
 class Query {
   constructor(conn) {
     this.conn = conn;
+    this.dialect = DIALECT;
   }
 
   async all(sql, params = []) {
@@ -124,6 +142,7 @@ class MappingsDatabase {
    */
   constructor(cfg) {
     this.cfg = cfg || {};
+    this.dialect = DIALECT;
     this.pool = null;
   }
 

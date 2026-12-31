@@ -1,21 +1,25 @@
 // The mappings module's database: loading code system versions, the current version, search,
-// a code's details and history, discarding, and the task queue. MySQL only, so these run when
+// a code's details and history, discarding, and the task queue. On SQLite (the view of the tx
+// server's content: a file in a temporary folder) always, and on MySQL when
 // FHIRSMITH_TEST_MAPPINGS_MYSQL says where (host:port/database:user, the password in
-// FHIRSMITH_TEST_MAPPINGS_MYSQL_PASSWORD); that database is emptied. Without it they are skipped.
+// FHIRSMITH_TEST_MAPPINGS_MYSQL_PASSWORD); that database is emptied. The task queue and what the
+// tx server publishes are MySQL only.
 
 const { MappingsDatabase } = require('../../mappings/db');
 const { migrate } = require('../../mappings/schema');
-const { CodeSystemStore } = require('../../mappings/cs-store');
+const { MappingsSqliteDatabase } = require('../../tx/view/db-sqlite');
+const sqliteSchema = require('../../tx/view/schema-sqlite');
+const { CodeSystemStore } = require('../../tx/view/cs-store');
 const { TaskManager } = require('../../mappings/tasks');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
-const { readCodeSystem, extractVersion, contentSource } = require('../../mappings/cs-content');
-const { v2Source } = require('../../mappings/cs-v2');
+const { readCodeSystem, extractVersion, contentSource } = require('../../tx/view/cs-content');
+const { v2Source } = require('../../tx/view/cs-v2');
 const { makeV2File } = require('./v2-file');
-const { ConceptMapStore } = require('../../mappings/cm-store');
-const { readConceptMap, extractMap } = require('../../mappings/cm-content');
+const { ConceptMapStore } = require('../../tx/view/cm-store');
+const { readConceptMap, extractMap } = require('../../tx/view/cm-content');
 const { testMysqlConfig } = require('../helpers/mysql-config');
 
 const cfg = testMysqlConfig('FHIRSMITH_TEST_MAPPINGS_MYSQL');
@@ -38,32 +42,40 @@ async function content(json) {
   return contentSource(extractVersion(await readCodeSystem(JSON.parse(JSON.stringify(json)), 'R4')));
 }
 
-// a literal describe (not cfg ? describe : describe.skip), so that IDEs find the tests in it
-describe('mappings: the database', () => {
-  if (!cfg) {
-    // skipped without a MySQL database to run on (see above)
-    test.skip('needs FHIRSMITH_TEST_MAPPINGS_MYSQL', () => {});
-    return;
-  }
+describe.each(cfg ? ['sqlite', 'mysql'] : ['sqlite'])('mappings: the database (%s)', (engine) => {
+  // what only the MySQL database has: the task queue, and the resources the tx server publishes
+  const mysqlTest = engine === 'mysql' ? test : test.skip;
   let db;
   let store;
+  let sqliteDir = null;
 
   beforeAll(async () => {
-    db = new MappingsDatabase(cfg);
-    await db.open();
-    await db.read(async (q) => {
-      for (const t of ['cm_proposal_event', 'cm_proposal_target', 'cm_proposal', 'cm_category', 'cm_target_attr', 'cm_target', 'cm_element', 'cm_group_scope', 'cm_group', 'cm_attr_def', 'cm_owner', 'cm_commit', 'concept_map', 'app_user',
-        'cs_version_source', 'cs_closure', 'cs_rel', 'cs_property', 'code_property', 'code_designation', 'code_version', 'code', 'cs_version', 'cs_line', 'task', 'schema_info']) {
-        await q.run(`DROP TABLE IF EXISTS ${t}`);
-      }
-    });
-    await migrate(db);
-    await migrate(db); // a second time changes nothing
+    if (engine === 'sqlite') {
+      sqliteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mappings-sqlite-'));
+      db = new MappingsSqliteDatabase(path.join(sqliteDir, 'view.db'));
+      await db.open();
+      expect(await sqliteSchema.migrate(db)).toBe(true);
+      expect(await sqliteSchema.migrate(db)).toBe(false); // a second time changes nothing
+    } else {
+      db = new MappingsDatabase(cfg);
+      await db.open();
+      await db.read(async (q) => {
+        for (const t of ['cm_proposal_event', 'cm_proposal_target', 'cm_proposal', 'cm_category', 'cm_target_attr', 'cm_target', 'cm_element', 'cm_group_scope', 'cm_group', 'cm_attr_def', 'cm_owner', 'cm_commit', 'concept_map', 'app_user',
+          'cs_version_source', 'cs_closure', 'cs_rel', 'cs_property', 'code_property', 'code_designation', 'code_version', 'code', 'cs_version', 'cs_line', 'task', 'schema_info']) {
+          await q.run(`DROP TABLE IF EXISTS ${t}`);
+        }
+      });
+      await migrate(db);
+      await migrate(db); // a second time changes nothing
+    }
     store = new CodeSystemStore(db);
   });
 
   afterAll(async () => {
     await db.close();
+    if (sqliteDir) {
+      fs.rmSync(sqliteDir, { recursive: true, force: true });
+    }
   });
 
   test('loading versions: current by version, relationships kept for every version, history across versions', async () => {
@@ -198,7 +210,7 @@ describe('mappings: the database', () => {
     }
   });
 
-  test('the tx server publishes the uploaded code systems that are public, every version, and follows changes', async () => {
+  mysqlTest('the tx server publishes the uploaded code systems that are public, every version, and follows changes', async () => {
     const { MappingsCodeSystemProvider, MappingsSource } = require('../../tx/mappings/mappings-source');
     const pub = codeSystem('1.0.0', [{ code: 'P', display: 'Published' }], { url: 'http://example.org/pub', id: 'same' });
     const resource = (json) => {
@@ -470,7 +482,7 @@ describe('mappings: the database', () => {
     await maps.discardMap(r.mapId);
   });
 
-  test('tasks: queued, claimed, run, and the result kept', async () => {
+  mysqlTest('tasks: queued, claimed, run, and the result kept', async () => {
     const log = { info: () => {}, warn: () => {}, error: () => {} };
     const tasks = new TaskManager(db, log, { pollMs: 50, staleMs: 60000 });
     let ran = null;
@@ -500,7 +512,7 @@ describe('mappings: the database', () => {
     expect(await tasks.get(bad)).toMatchObject({ state: 'failed', message: 'it broke' });
   });
 
-  test('tasks: a running task whose process stopped is failed and cleaned up after', async () => {
+  mysqlTest('tasks: a running task whose process stopped is failed and cleaned up after', async () => {
     const log = { info: () => {}, warn: () => {}, error: () => {} };
     const tasks = new TaskManager(db, log, { staleMs: 1000 });
     const cleaned = [];

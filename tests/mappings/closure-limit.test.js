@@ -2,7 +2,7 @@
 // closure would be too big (a long chain: n²/2 rows) isn't loaded, and nothing of its closure is
 // written. Runs without MySQL: the store's database is a stand-in that counts what is written.
 
-const { CodeSystemStore } = require('../../mappings/cs-store');
+const { CodeSystemStore } = require('../../tx/view/cs-store');
 
 /** a store whose database counts the closure rows written, and whose versions are stand-ins */
 function store(options) {

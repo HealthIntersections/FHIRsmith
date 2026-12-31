@@ -918,8 +918,25 @@ const methods = {
     if (!validate) {
       return null;
     }
+    if (l.fhirType() === 'CodeableConcept') {
+      // a CodeableConcept is in the value set if any of its codings is: each is asked about on its own, so that
+      // a coding that isn't valid doesn't hide one that is in the value set
+      let unknown = false;
+      for (const c of l.getChildrenByName('coding')) {
+        const member = await this.membership(context, c, vs);
+        if (member == null) {
+          unknown = true;
+        } else if (member) {
+          return true;
+        }
+      }
+      return unknown ? null : false;
+    }
     this.checkLimitsNow(context, null);
-    const vr = await validate(this, context.appInfo, context.frame, l, vs, terminologyOptions(context.frame, { guessSystem: ['code', 'string', 'uri'].includes(l.fhirType()) }));
+    // the question is whether the code is in the value set: a display that isn't right is a warning, and doesn't
+    // make the answer false
+    const vr = await validate(this, context.appInfo, context.frame, l, vs, terminologyOptions(context.frame,
+      { lenientDisplayValidation: true, guessSystem: ['code', 'string', 'uri'].includes(l.fhirType()) }));
     if (vr == null || vr.errorClass === 'BLOCKED_BY_OPTIONS') {
       return null;
     }

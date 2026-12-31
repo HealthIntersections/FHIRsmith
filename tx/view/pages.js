@@ -9,24 +9,30 @@
  * and the fragments the code system browser fetches (the search results on the left, a code's
  * details on the right). Everything from the database or a user is escaped here.
  *
- * @module mappings/pages
+ * @module tx/view/pages
  */
 
 const escape = require('escape-html');
 const { versionKey } = require('./cs-store');
-const { EDITIONS } = require('../tx/sct/editions');
+const { EDITIONS } = require('../sct/editions');
 
-const BASE = '/mappings';
+// where the pages are: the mappings module's, unless they are made through at() (the view of a
+// tx endpoint's content is under the endpoint). Every function here is synchronous, which is
+// what lets at() set it for the length of a call
+let BASE = '/mappings';
 // on the asset links, so a browser fetches them again when they change (they are cached for an
 // hour): the version, and a digest of the assets (a snapshot's change them without a new version)
-const ASSET_VERSION = encodeURIComponent(require('../package.json').version + '.' + assetsDigest());
+const ASSET_VERSION = encodeURIComponent(require('../../package.json').version + '.' + assetsDigest());
 
 function assetsDigest() {
-  const dir = require('path').join(__dirname, 'assets');
+  const path = require('path');
   const hash = require('crypto').createHash('sha256');
   const fs = require('fs');
-  for (const f of fs.readdirSync(dir).sort()) {
-    hash.update(f).update(fs.readFileSync(require('path').join(dir, f)));
+  // these pages' assets, and the mappings module's (served together there), if this server has it
+  for (const dir of [path.join(__dirname, 'assets'), path.join(__dirname, '..', '..', 'mappings', 'assets')]) {
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+      hash.update(f).update(fs.readFileSync(path.join(dir, f)));
+    }
   }
   return hash.digest('hex').substring(0, 8);
 }
@@ -67,6 +73,29 @@ function when(d) {
   }
   const t = d instanceof Date ? d : new Date(d);
   return isNaN(t.getTime()) ? escape(String(d)) : escape(t.toISOString().replace('T', ' ').slice(0, 19));
+}
+
+/**
+ * How the view of the tx server's content is (tx/view/view.js state): what it is doing while it
+ * is being built, or what its last update did; and what couldn't be brought in
+ */
+function viewStatusPage(s, txServer) {
+  let h = s.ready
+    ? `<p>This is a view of the content of the terminology server at <code>${escape(txServer)}</code>: its code systems and concept maps. ` +
+      `It was last brought up to date at ${when(s.finished)} (${Number(s.built).toLocaleString()} built, ${Number(s.dropped).toLocaleString()} dropped).</p>`
+    : `<p><b>Building view.</b> The code systems and concept maps of the terminology server at <code>${escape(txServer)}</code> are being indexed. ` +
+      'This page shows the content once that is done.</p>';
+  if (s.failed) {
+    h += `<p class="text-danger">The view could not be brought up to date: ${escape(s.failed)}</p>`;
+  }
+  if (!s.ready || s.step !== 'Up to date') {
+    h += `<p>${escape(s.step)}${s.total ? ` (${Number(s.done).toLocaleString()} of ${Number(s.total).toLocaleString()})` : ''}` +
+      `${s.detail ? `<div class="mappings-hint">${escape(s.detail)}</div>` : ''}</p>`;
+  }
+  if (s.problems.length) {
+    h += `<h3>Not in the view</h3><ul>${s.problems.map(p => `<li>${escape(p)}</li>`).join('')}</ul>`;
+  }
+  return h;
 }
 
 function csrfField(token) {
@@ -231,9 +260,9 @@ function userLabel(r) {
  * @param {string} name
  * @param {number} total
  * @param {Array} history
+ * @param {{POINTS: Object, ACTION_LABELS: Object}} scoring - mappings/scores.js: what scores, and how much
  */
-function scorePage(name, total, history) {
-  const { POINTS, ACTION_LABELS } = require('./scores');
+function scorePage(name, total, history, { POINTS, ACTION_LABELS }) {
   let h = `<p><b>${escape(name)}</b> ${scoreBadge(total) || '<span class="mappings-hint">no score yet</span>'}</p>` +
     `<p class="mappings-hint">Points come from: making a proposal (${POINTS.proposal}), commenting on a proposal (${POINTS.comment}), ` +
     `uploading a code system or concept map (${POINTS.upload}), and a proposal of yours being accepted by an editor (${POINTS.accepted}); ` +
@@ -320,7 +349,7 @@ const RELATIONSHIP_LABELS = {
 };
 
 /** A concept map: its groups (with their scopes), and a page of one group's elements */
-function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], groupChoices = [], canDelete, csrf, canPropose = false,
+function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], groupChoices = [], canDelete, csrf, canPropose = false, proposals = true,
   definedBy = null, readOnly = false }) {
   // the owners: users, then groups of users (one that is turned off gives its members nothing)
   const owned = owners.map(o => userLabel(o))
@@ -349,7 +378,7 @@ function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], gr
   if (group && elements) {
     h += `<h3>Group ${Number(group.seq) + 1}` +
       (canPropose ? ` <button type="button" class="btn btn-xs mappings-btn mappings-propose" data-group="${group.group_id}">Propose a new mapping</button>` : '') +
-      ` <a class="btn btn-xs mappings-btn" href="${BASE}/proposals?group=${group.group_id}">Proposals</a></h3>` +
+      (proposals ? ` <a class="btn btn-xs mappings-btn" href="${BASE}/proposals?group=${group.group_id}">Proposals</a>` : '') + '</h3>' +
       `<form class="form-inline mappings-map-search" method="get" action="${BASE}/maps/${map.map_id}"><input type="hidden" name="group" value="${group.group_id}">` +
       `<input type="search" name="q" class="form-control input-sm" placeholder="Source code, or 3 letters of a display" value="${escape(q || '')}"> ` +
       '<button class="btn btn-default btn-sm" type="submit">Search</button></form>';
@@ -773,7 +802,7 @@ function focusFields(focus, axis) {
 }
 
 function browserPage(line, { q, all, version, focus, axis, resultsHtml, detailHtml }) {
-  let h = `<div class="mappings-browser" data-line="${line.line_id}">` +
+  let h = `<div class="mappings-browser" data-line="${line.line_id}" data-base="${escape(BASE)}">` +
     '<div class="mappings-left">' +
     `<form id="cs-search" method="get" action="${BASE}/cs/${line.line_id}">` +
     `<input type="search" name="q" id="cs-q" class="form-control" placeholder="Code, or 3 letters of a display" value="${escape(q || '')}" autocomplete="off" autofocus>` +
@@ -1024,7 +1053,29 @@ function settingsPage(line, versions, { csrf }) {
   return h + `</table><script src="${BASE}/assets/settings.js?v=${ASSET_VERSION}"></script>`;
 }
 
-module.exports = {
+const PAGES = {
   size, elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
-  uploadPage, tasksPage, taskPage, settingsPage, csUrl, lineLabel, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION, BASE
+  uploadPage, tasksPage, taskPage, settingsPage, viewStatusPage, csUrl, lineLabel, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION
 };
+
+/**
+ * The same pages somewhere else: every link they make starts with base
+ * @param {string} base - the path the pages are served at (no trailing /)
+ */
+function at(base) {
+  const there = { BASE: base };
+  for (const [name, value] of Object.entries(PAGES)) {
+    there[name] = typeof value !== 'function' ? value : (...args) => {
+      const was = BASE;
+      BASE = base;
+      try {
+        return value(...args);
+      } finally {
+        BASE = was;
+      }
+    };
+  }
+  return there;
+}
+
+module.exports = { ...PAGES, BASE, at };

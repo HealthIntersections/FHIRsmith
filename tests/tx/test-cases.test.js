@@ -1603,6 +1603,62 @@ describe('language', () => {
     await runTest({"suite":"language","test":"language-echo-en-designations"}, "4.0");
   });
 
+  it("language-prefix-validate-fil-fi" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fil-fi"}, "5.0");
+  });
+
+  it("language-prefix-validate-fil-fi" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fil-fi"}, "4.0");
+  });
+
+  it("language-prefix-validate-fi-fil" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fi-fil"}, "5.0");
+  });
+
+  it("language-prefix-validate-fi-fil" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fi-fil"}, "4.0");
+  });
+
+  it("language-prefix-validate-fil-fil" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fil-fil"}, "5.0");
+  });
+
+  it("language-prefix-validate-fil-fil" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fil-fil"}, "4.0");
+  });
+
+  it("language-prefix-validate-fi-fi" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fi-fi"}, "5.0");
+  });
+
+  it("language-prefix-validate-fi-fi" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fi-fi"}, "4.0");
+  });
+
+  it("language-prefix-validate-region" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-region"}, "5.0");
+  });
+
+  it("language-prefix-validate-region" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-region"}, "4.0");
+  });
+
+  it("language-prefix-expand-fil" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-expand-fil"}, "5.0");
+  });
+
+  it("language-prefix-expand-fil" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-expand-fil"}, "4.0");
+  });
+
+  it("language-prefix-expand-fi" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-prefix-expand-fi"}, "5.0");
+  });
+
+  it("language-prefix-expand-fi" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-prefix-expand-fi"}, "4.0");
+  });
+
 });
 
 describe('language2', () => {
@@ -3078,6 +3134,30 @@ describe('validation', () => {
 
   it("validation-include-unknown-twice-bad" + 'R4', async () => {
     await runTest({"suite":"validation","test":"validation-include-unknown-twice-bad"}, "4.0");
+  });
+
+  it("validation-enumerated-not-available-not-listed" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-not-listed"}, "5.0");
+  });
+
+  it("validation-enumerated-not-available-not-listed" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-not-listed"}, "4.0");
+  });
+
+  it("validation-enumerated-not-available-case" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-case"}, "5.0");
+  });
+
+  it("validation-enumerated-not-available-case" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-case"}, "4.0");
+  });
+
+  it("validation-enumerated-not-available-listed" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-listed"}, "5.0");
+  });
+
+  it("validation-enumerated-not-available-listed" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-listed"}, "4.0");
   });
 
   it("validation-simple-coding-bad-system2" + 'R5', async () => {
@@ -5429,6 +5509,30 @@ describe('version', () => {
     await runTest({"suite":"version","test":"version-mixed-exclude-version-expand"}, "4.0");
   });
 
+  it("coding-vbb-vsnn-unknown-code" + 'R5', async () => {
+    await runTest({"suite":"version","test":"coding-vbb-vsnn-unknown-code"}, "5.0");
+  });
+
+  it("coding-vbb-vsnn-unknown-code" + 'R4', async () => {
+    await runTest({"suite":"version","test":"coding-vbb-vsnn-unknown-code"}, "4.0");
+  });
+
+  it("codeableconcept-vbb-vsnn-unknown-code" + 'R5', async () => {
+    await runTest({"suite":"version","test":"codeableconcept-vbb-vsnn-unknown-code"}, "5.0");
+  });
+
+  it("codeableconcept-vbb-vsnn-unknown-code" + 'R4', async () => {
+    await runTest({"suite":"version","test":"codeableconcept-vbb-vsnn-unknown-code"}, "4.0");
+  });
+
+  it("coding-vbb-vsnn-known-code" + 'R5', async () => {
+    await runTest({"suite":"version","test":"coding-vbb-vsnn-known-code"}, "5.0");
+  });
+
+  it("coding-vbb-vsnn-known-code" + 'R4', async () => {
+    await runTest({"suite":"version","test":"coding-vbb-vsnn-known-code"}, "4.0");
+  });
+
 });
 
 describe('overload', () => {
@@ -5704,6 +5808,411 @@ describe('overload', () => {
 
   it("validate-good-exclude-versioned-code1" + 'R4', async () => {
     await runTest({"suite":"overload","test":"validate-good-exclude-versioned-code1"}, "4.0");
+  });
+
+});
+
+describe('membership', () => {
+  // Whether a code is in a value set, for value sets and code systems that the request carries: a code system that is only a fragment (a list or a named exclude decides; a filter can't); a listed code that the value set takes away again; a property with more than one value; filters that name a code (code = X, concept = X, generalizes); a hierarchy stated by the child property, the parent property and by nesting; a stored expansion from an older version of the code system; and a display for a code that has none
+
+  it("membership-fragment-list-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-in"}, "5.0");
+  });
+
+  it("membership-fragment-list-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-in"}, "4.0");
+  });
+
+  it("membership-fragment-list-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-out"}, "5.0");
+  });
+
+  it("membership-fragment-list-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-out"}, "4.0");
+  });
+
+  it("membership-fragment-list-unknown" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-unknown"}, "5.0");
+  });
+
+  it("membership-fragment-list-unknown" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-unknown"}, "4.0");
+  });
+
+  it("membership-fragment-exclude-named" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-exclude-named"}, "5.0");
+  });
+
+  it("membership-fragment-exclude-named" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-exclude-named"}, "4.0");
+  });
+
+  it("membership-fragment-exclude-other" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-exclude-other"}, "5.0");
+  });
+
+  it("membership-fragment-exclude-other" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-exclude-other"}, "4.0");
+  });
+
+  it("membership-fragment-filter-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-filter-in"}, "5.0");
+  });
+
+  it("membership-fragment-filter-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-filter-in"}, "4.0");
+  });
+
+  it("membership-fragment-filter-not-known" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-filter-not-known"}, "5.0");
+  });
+
+  it("membership-fragment-filter-not-known" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-filter-not-known"}, "4.0");
+  });
+
+  it("membership-listed-excluded-coding" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-coding"}, "5.0");
+  });
+
+  it("membership-listed-excluded-coding" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-coding"}, "4.0");
+  });
+
+  it("membership-listed-excluded-codeableconcept" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-codeableconcept"}, "5.0");
+  });
+
+  it("membership-listed-excluded-codeableconcept" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-codeableconcept"}, "4.0");
+  });
+
+  it("membership-listed-excluded-other" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-other"}, "5.0");
+  });
+
+  it("membership-listed-excluded-other" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-other"}, "4.0");
+  });
+
+  it("membership-listed-intersect-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-intersect-out"}, "5.0");
+  });
+
+  it("membership-listed-intersect-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-intersect-out"}, "4.0");
+  });
+
+  it("membership-listed-intersect-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-intersect-in"}, "5.0");
+  });
+
+  it("membership-listed-intersect-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-intersect-in"}, "4.0");
+  });
+
+  it("membership-property-eq-second" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-second"}, "5.0");
+  });
+
+  it("membership-property-eq-second" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-second"}, "4.0");
+  });
+
+  it("membership-property-eq-first" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-first"}, "5.0");
+  });
+
+  it("membership-property-eq-first" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-first"}, "4.0");
+  });
+
+  it("membership-property-eq-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-out"}, "5.0");
+  });
+
+  it("membership-property-eq-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-out"}, "4.0");
+  });
+
+  it("membership-property-in-second" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-in-second"}, "5.0");
+  });
+
+  it("membership-property-in-second" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-in-second"}, "4.0");
+  });
+
+  it("membership-property-in-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-in-out"}, "5.0");
+  });
+
+  it("membership-property-in-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-in-out"}, "4.0");
+  });
+
+  it("membership-property-not-in-second" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-not-in-second"}, "5.0");
+  });
+
+  it("membership-property-not-in-second" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-not-in-second"}, "4.0");
+  });
+
+  it("membership-property-not-in-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-not-in-in"}, "5.0");
+  });
+
+  it("membership-property-not-in-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-not-in-in"}, "4.0");
+  });
+
+  it("membership-property-regex-second" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-regex-second"}, "5.0");
+  });
+
+  it("membership-property-regex-second" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-regex-second"}, "4.0");
+  });
+
+  it("membership-property-regex-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-regex-out"}, "5.0");
+  });
+
+  it("membership-property-regex-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-regex-out"}, "4.0");
+  });
+
+  it("membership-property-exclude-second" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-exclude-second"}, "5.0");
+  });
+
+  it("membership-property-exclude-second" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-exclude-second"}, "4.0");
+  });
+
+  it("membership-property-exclude-other" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-property-exclude-other"}, "5.0");
+  });
+
+  it("membership-property-exclude-other" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-property-exclude-other"}, "4.0");
+  });
+
+  it("membership-code-eq-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-in"}, "5.0");
+  });
+
+  it("membership-code-eq-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-in"}, "4.0");
+  });
+
+  it("membership-code-eq-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-out"}, "5.0");
+  });
+
+  it("membership-code-eq-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-out"}, "4.0");
+  });
+
+  it("membership-code-eq-child" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-child"}, "5.0");
+  });
+
+  it("membership-code-eq-child" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-child"}, "4.0");
+  });
+
+  it("membership-code-eq-exclude-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-exclude-out"}, "5.0");
+  });
+
+  it("membership-code-eq-exclude-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-exclude-out"}, "4.0");
+  });
+
+  it("membership-code-eq-exclude-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-exclude-in"}, "5.0");
+  });
+
+  it("membership-code-eq-exclude-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-exclude-in"}, "4.0");
+  });
+
+  it("membership-concept-eq-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-in"}, "5.0");
+  });
+
+  it("membership-concept-eq-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-in"}, "4.0");
+  });
+
+  it("membership-concept-eq-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-out"}, "5.0");
+  });
+
+  it("membership-concept-eq-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-out"}, "4.0");
+  });
+
+  it("membership-concept-eq-child" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-child"}, "5.0");
+  });
+
+  it("membership-concept-eq-child" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-child"}, "4.0");
+  });
+
+  it("membership-concept-eq-exclude-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-exclude-out"}, "5.0");
+  });
+
+  it("membership-concept-eq-exclude-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-exclude-out"}, "4.0");
+  });
+
+  it("membership-concept-eq-exclude-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-exclude-in"}, "5.0");
+  });
+
+  it("membership-concept-eq-exclude-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-exclude-in"}, "4.0");
+  });
+
+  it("membership-generalizes-self" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-self"}, "5.0");
+  });
+
+  it("membership-generalizes-self" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-self"}, "4.0");
+  });
+
+  it("membership-generalizes-parent" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-parent"}, "5.0");
+  });
+
+  it("membership-generalizes-parent" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-parent"}, "4.0");
+  });
+
+  it("membership-generalizes-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-out"}, "5.0");
+  });
+
+  it("membership-generalizes-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-out"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-root" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-root"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-root" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-root"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-nested" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-nested"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-nested" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-nested"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-by-child" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-child" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-child"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-by-child-child" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-child-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-child-child" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-child-child"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-by-parent" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-parent"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-parent" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-parent"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-by-parent-child" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-parent-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-parent-child" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-parent-child"}, "4.0");
+  });
+
+  it("membership-hierarchy-isa-other" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-other"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-other" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-other"}, "4.0");
+  });
+
+  it("membership-hierarchy-descendent-by-child" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-descendent-by-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-descendent-by-child" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-descendent-by-child"}, "4.0");
+  });
+
+  it("membership-hierarchy-descendent-root" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-descendent-root"}, "5.0");
+  });
+
+  it("membership-hierarchy-descendent-root" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-descendent-root"}, "4.0");
+  });
+
+  it("membership-stored-old-version-in" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-in"}, "5.0");
+  });
+
+  it("membership-stored-old-version-in" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-in"}, "4.0");
+  });
+
+  it("membership-stored-old-version-out" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-out"}, "5.0");
+  });
+
+  it("membership-stored-old-version-out" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-out"}, "4.0");
+  });
+
+  it("membership-stored-old-version-stated" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-stated"}, "5.0");
+  });
+
+  it("membership-stored-old-version-stated" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-stated"}, "4.0");
+  });
+
+  it("membership-no-display-at-all" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-no-display-at-all"}, "5.0");
+  });
+
+  it("membership-no-display-at-all" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-no-display-at-all"}, "4.0");
+  });
+
+  it("membership-no-display-none-given" + 'R5', async () => {
+    await runTest({"suite":"membership","test":"membership-no-display-none-given"}, "5.0");
+  });
+
+  it("membership-no-display-none-given" + 'R4', async () => {
+    await runTest({"suite":"membership","test":"membership-no-display-none-given"}, "4.0");
   });
 
 });
@@ -6843,6 +7352,30 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-validate-refuse-version" + 'R4', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-refuse-version"}, "4.0");
+  });
+
+  it("stored-expansion-group-validate" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-validate"}, "5.0");
+  });
+
+  it("stored-expansion-group-validate" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-validate"}, "4.0");
+  });
+
+  it("stored-expansion-group-validate-group" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-validate-group"}, "5.0");
+  });
+
+  it("stored-expansion-group-validate-group" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-validate-group"}, "4.0");
+  });
+
+  it("stored-expansion-group-expand" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-expand"}, "5.0");
+  });
+
+  it("stored-expansion-group-expand" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-expand"}, "4.0");
   });
 
 });
@@ -7990,6 +8523,70 @@ describe('case', () => {
     await runTest({"suite":"case","test":"case-ci-not-in-filter-expand-other-case"}, "4.0");
   });
 
+  it("case-both-sensitive-both-expand" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-expand"}, "5.0");
+  });
+
+  it("case-both-sensitive-both-expand" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-expand"}, "4.0");
+  });
+
+  it("case-both-sensitive-both-validate-lower" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-validate-lower"}, "5.0");
+  });
+
+  it("case-both-sensitive-both-validate-lower" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-validate-lower"}, "4.0");
+  });
+
+  it("case-both-sensitive-both-validate-upper" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-validate-upper"}, "5.0");
+  });
+
+  it("case-both-sensitive-both-validate-upper" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-validate-upper"}, "4.0");
+  });
+
+  it("case-both-sensitive-one-validate-lower" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-one-validate-lower"}, "5.0");
+  });
+
+  it("case-both-sensitive-one-validate-lower" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-one-validate-lower"}, "4.0");
+  });
+
+  it("case-both-sensitive-one-validate-upper" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-one-validate-upper"}, "5.0");
+  });
+
+  it("case-both-sensitive-one-validate-upper" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-one-validate-upper"}, "4.0");
+  });
+
+  it("case-both-insensitive-expand" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-expand"}, "5.0");
+  });
+
+  it("case-both-insensitive-expand" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-expand"}, "4.0");
+  });
+
+  it("case-both-insensitive-validate-lower" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-validate-lower"}, "5.0");
+  });
+
+  it("case-both-insensitive-validate-lower" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-validate-lower"}, "4.0");
+  });
+
+  it("case-both-insensitive-validate-upper" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-validate-upper"}, "5.0");
+  });
+
+  it("case-both-insensitive-validate-upper" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-validate-upper"}, "4.0");
+  });
+
 });
 
 describe('case-supplement', () => {
@@ -8814,6 +9411,46 @@ describe('exclude', () => {
 
   it("exclude-validate-cc-in-last" + 'R4', async () => {
     await runTest({"suite":"exclude","test":"exclude-validate-cc-in-last"}, "4.0");
+  });
+
+  it("exclude-two-valuesets" + 'R5', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets"}, "5.0");
+  });
+
+  it("exclude-two-valuesets" + 'R4', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets"}, "4.0");
+  });
+
+  it("exclude-two-valuesets-validate-both" + 'R5', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-both"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-both" + 'R4', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-both"}, "4.0");
+  });
+
+  it("exclude-two-valuesets-validate-first" + 'R5', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-first"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-first" + 'R4', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-first"}, "4.0");
+  });
+
+  it("exclude-two-valuesets-validate-second" + 'R5', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-second"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-second" + 'R4', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-second"}, "4.0");
+  });
+
+  it("exclude-two-valuesets-validate-neither" + 'R5', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-neither"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-neither" + 'R4', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-neither"}, "4.0");
   });
 
 });
@@ -19410,6 +20047,34 @@ describe('language', () => {
     await runTest({"suite":"language","test":"language-echo-en-designations"}, "5.0");
   });
 
+  it("language-prefix-validate-fil-fi" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fil-fi"}, "5.0");
+  });
+
+  it("language-prefix-validate-fi-fil" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fi-fil"}, "5.0");
+  });
+
+  it("language-prefix-validate-fil-fil" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fil-fil"}, "5.0");
+  });
+
+  it("language-prefix-validate-fi-fi" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-fi-fi"}, "5.0");
+  });
+
+  it("language-prefix-validate-region" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-validate-region"}, "5.0");
+  });
+
+  it("language-prefix-expand-fil" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-expand-fil"}, "5.0");
+  });
+
+  it("language-prefix-expand-fi" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-prefix-expand-fi"}, "5.0");
+  });
+
 });
 
 describe('language2', () => {
@@ -20169,6 +20834,18 @@ describe('validation', () => {
 
   it("validation-include-unknown-twice-bad" + 'R5-cached', async () => {
     await runTest({"suite":"validation","test":"validation-include-unknown-twice-bad"}, "5.0");
+  });
+
+  it("validation-enumerated-not-available-not-listed" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-not-listed"}, "5.0");
+  });
+
+  it("validation-enumerated-not-available-case" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-case"}, "5.0");
+  });
+
+  it("validation-enumerated-not-available-listed" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-enumerated-not-available-listed"}, "5.0");
   });
 
   it("validation-simple-coding-bad-system2" + 'R5-cached', async () => {
@@ -21348,6 +22025,18 @@ describe('version', () => {
     await runTest({"suite":"version","test":"version-mixed-exclude-version-expand"}, "5.0");
   });
 
+  it("coding-vbb-vsnn-unknown-code" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"coding-vbb-vsnn-unknown-code"}, "5.0");
+  });
+
+  it("codeableconcept-vbb-vsnn-unknown-code" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"codeableconcept-vbb-vsnn-unknown-code"}, "5.0");
+  });
+
+  it("coding-vbb-vsnn-known-code" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"coding-vbb-vsnn-known-code"}, "5.0");
+  });
+
 });
 
 describe('overload', () => {
@@ -21487,6 +22176,211 @@ describe('overload', () => {
 
   it("validate-good-exclude-versioned-code1" + 'R5-cached', async () => {
     await runTest({"suite":"overload","test":"validate-good-exclude-versioned-code1"}, "5.0");
+  });
+
+});
+
+describe('membership', () => {
+  // Whether a code is in a value set, for value sets and code systems that the request carries: a code system that is only a fragment (a list or a named exclude decides; a filter can't); a listed code that the value set takes away again; a property with more than one value; filters that name a code (code = X, concept = X, generalizes); a hierarchy stated by the child property, the parent property and by nesting; a stored expansion from an older version of the code system; and a display for a code that has none
+
+  it("membership-fragment-list-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-in"}, "5.0");
+  });
+
+  it("membership-fragment-list-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-out"}, "5.0");
+  });
+
+  it("membership-fragment-list-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-list-unknown"}, "5.0");
+  });
+
+  it("membership-fragment-exclude-named" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-exclude-named"}, "5.0");
+  });
+
+  it("membership-fragment-exclude-other" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-exclude-other"}, "5.0");
+  });
+
+  it("membership-fragment-filter-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-filter-in"}, "5.0");
+  });
+
+  it("membership-fragment-filter-not-known" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-fragment-filter-not-known"}, "5.0");
+  });
+
+  it("membership-listed-excluded-coding" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-coding"}, "5.0");
+  });
+
+  it("membership-listed-excluded-codeableconcept" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-codeableconcept"}, "5.0");
+  });
+
+  it("membership-listed-excluded-other" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-excluded-other"}, "5.0");
+  });
+
+  it("membership-listed-intersect-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-intersect-out"}, "5.0");
+  });
+
+  it("membership-listed-intersect-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-listed-intersect-in"}, "5.0");
+  });
+
+  it("membership-property-eq-second" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-second"}, "5.0");
+  });
+
+  it("membership-property-eq-first" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-first"}, "5.0");
+  });
+
+  it("membership-property-eq-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-eq-out"}, "5.0");
+  });
+
+  it("membership-property-in-second" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-in-second"}, "5.0");
+  });
+
+  it("membership-property-in-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-in-out"}, "5.0");
+  });
+
+  it("membership-property-not-in-second" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-not-in-second"}, "5.0");
+  });
+
+  it("membership-property-not-in-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-not-in-in"}, "5.0");
+  });
+
+  it("membership-property-regex-second" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-regex-second"}, "5.0");
+  });
+
+  it("membership-property-regex-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-regex-out"}, "5.0");
+  });
+
+  it("membership-property-exclude-second" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-exclude-second"}, "5.0");
+  });
+
+  it("membership-property-exclude-other" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-property-exclude-other"}, "5.0");
+  });
+
+  it("membership-code-eq-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-in"}, "5.0");
+  });
+
+  it("membership-code-eq-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-out"}, "5.0");
+  });
+
+  it("membership-code-eq-child" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-child"}, "5.0");
+  });
+
+  it("membership-code-eq-exclude-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-exclude-out"}, "5.0");
+  });
+
+  it("membership-code-eq-exclude-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-code-eq-exclude-in"}, "5.0");
+  });
+
+  it("membership-concept-eq-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-in"}, "5.0");
+  });
+
+  it("membership-concept-eq-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-out"}, "5.0");
+  });
+
+  it("membership-concept-eq-child" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-child"}, "5.0");
+  });
+
+  it("membership-concept-eq-exclude-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-exclude-out"}, "5.0");
+  });
+
+  it("membership-concept-eq-exclude-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-concept-eq-exclude-in"}, "5.0");
+  });
+
+  it("membership-generalizes-self" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-self"}, "5.0");
+  });
+
+  it("membership-generalizes-parent" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-parent"}, "5.0");
+  });
+
+  it("membership-generalizes-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-generalizes-out"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-root" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-root"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-nested" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-nested"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-child" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-child-child" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-child-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-parent" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-parent"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-by-parent-child" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-by-parent-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-isa-other" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-isa-other"}, "5.0");
+  });
+
+  it("membership-hierarchy-descendent-by-child" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-descendent-by-child"}, "5.0");
+  });
+
+  it("membership-hierarchy-descendent-root" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-hierarchy-descendent-root"}, "5.0");
+  });
+
+  it("membership-stored-old-version-in" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-in"}, "5.0");
+  });
+
+  it("membership-stored-old-version-out" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-out"}, "5.0");
+  });
+
+  it("membership-stored-old-version-stated" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-stored-old-version-stated"}, "5.0");
+  });
+
+  it("membership-no-display-at-all" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-no-display-at-all"}, "5.0");
+  });
+
+  it("membership-no-display-none-given" + 'R5-cached', async () => {
+    await runTest({"suite":"membership","test":"membership-no-display-none-given"}, "5.0");
   });
 
 });
@@ -22076,6 +22970,18 @@ describe('stored-expansion', () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-refuse-version"}, "5.0");
   });
 
+  it("stored-expansion-group-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-validate"}, "5.0");
+  });
+
+  it("stored-expansion-group-validate-group" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-validate-group"}, "5.0");
+  });
+
+  it("stored-expansion-group-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-group-expand"}, "5.0");
+  });
+
 });
 
 describe('deprecated', () => {
@@ -22661,6 +23567,38 @@ describe('case', () => {
     await runTest({"suite":"case","test":"case-ci-not-in-filter-expand-other-case"}, "5.0");
   });
 
+  it("case-both-sensitive-both-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-expand"}, "5.0");
+  });
+
+  it("case-both-sensitive-both-validate-lower" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-validate-lower"}, "5.0");
+  });
+
+  it("case-both-sensitive-both-validate-upper" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-both-validate-upper"}, "5.0");
+  });
+
+  it("case-both-sensitive-one-validate-lower" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-one-validate-lower"}, "5.0");
+  });
+
+  it("case-both-sensitive-one-validate-upper" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-sensitive-one-validate-upper"}, "5.0");
+  });
+
+  it("case-both-insensitive-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-expand"}, "5.0");
+  });
+
+  it("case-both-insensitive-validate-lower" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-validate-lower"}, "5.0");
+  });
+
+  it("case-both-insensitive-validate-upper" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-both-insensitive-validate-upper"}, "5.0");
+  });
+
 });
 
 describe('case-supplement', () => {
@@ -23145,6 +24083,26 @@ describe('exclude', () => {
 
   it("exclude-validate-cc-in-last" + 'R5-cached', async () => {
     await runTest({"suite":"exclude","test":"exclude-validate-cc-in-last"}, "5.0");
+  });
+
+  it("exclude-two-valuesets" + 'R5-cached', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-both" + 'R5-cached', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-both"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-first" + 'R5-cached', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-first"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-second" + 'R5-cached', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-second"}, "5.0");
+  });
+
+  it("exclude-two-valuesets-validate-neither" + 'R5-cached', async () => {
+    await runTest({"suite":"exclude","test":"exclude-two-valuesets-validate-neither"}, "5.0");
   });
 
 });

@@ -221,8 +221,9 @@ describe('the host services are given the frame, after the app context', () => {
     await engine.evaluate(frame, null, '%terminologies.expand(\'http://hl7.org/fhir/ValueSet/administrative-gender\')');
     expect(asked.every(a => a[1] === frame)).toBe(true);
     const validate = asked.find(a => a[0] === 'validateCode');
-    // memberOf() adds guessSystem for a plain code, as Java's withGuessSystem(), to a copy
-    expect(validate[2]).toEqual({ displayLanguage: 'de', membershipOnly: true, guessSystem: true });
+    // memberOf() adds guessSystem for a plain code, as Java's withGuessSystem(), and lenient display validation
+    // (a display that isn't right doesn't make the answer false), as Java's setDisplayWarningMode(true), to a copy
+    expect(validate[2]).toEqual({ displayLanguage: 'de', membershipOnly: true, guessSystem: true, lenientDisplayValidation: true });
     expect(settings.terminologyServiceOptions).toEqual({ displayLanguage: 'de', membershipOnly: true });
     expect(asked.find(a => a[0] === 'expand')[2]).toEqual({ displayLanguage: 'de', membershipOnly: true });
   });

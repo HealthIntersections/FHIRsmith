@@ -76,6 +76,7 @@ as before.
 | Logins (`/auth`, [library/security/auth](library/security/auth/README.md)) | yes | the users and sessions are in one database every process reads: a login on one is one on all (with `auth.sessionSecret` set) |
 | `$closure` (the closure tables) | yes | no: routed to the master (yes, with [`sharedClosure`](#options)) |
 | Syndication feed (the store) | yes | no: routed to the master |
+| The view of an endpoint's content (`modules.tx.view`, `<endpoint>/browse`) | yes: it builds the file | no: routed to the master |
 | VSAC sync, and the resync form on `/info/vsac` | yes | no: reads what the master wrote |
 | OCL discovery, refresh, and background warm-up | yes | no: reads the master's discovery snapshot and cold cache files |
 | Package crawler, XIG download, registry crawl, daily report, npm audit | yes | no (those modules don't run) |

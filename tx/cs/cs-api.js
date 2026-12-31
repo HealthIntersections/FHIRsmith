@@ -953,6 +953,24 @@ class CodeSystemProvider {
   }
 
   /**
+   * Iterate the concepts for an index of the content (the view of the server's content that the
+   * mappings module builds: tx/view/view.js), which is read through nextContext like any other
+   * iterator. Not for expansions: where iteratorAll() must give every code or none, this gives
+   * whatever the provider can list, its best shot. The default is iteratorAll(), or null for a
+   * hierarchy without one (the caller walks it down from iterator(null)). A provider whose codes
+   * can't be enumerated overrides this to give the ones it knows: HGVS, the codes it has been
+   * asked about and found valid.
+   *
+   * @returns {CodeSystemIterator} a handle that can be passed to nextContext (or null, if it can't be iterated)
+   */
+  async indexIterator() {
+    if (this.hasParents() && this.iteratorAll === CodeSystemProvider.prototype.iteratorAll) {
+      return null;
+    }
+    return await this.iteratorAll();
+  }
+
+  /**
    
    * @param {CodeSystemIterator} context
    * @returns {CodeSystemProviderContext} the next concept, or null

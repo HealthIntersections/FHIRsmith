@@ -23,11 +23,14 @@
  * Every change to a map's content is a commit (cm_commit); element rows are valid from one
  * commit to another, so a past state can be rebuilt. Loading a map is its first commit.
  *
- * @module mappings/cm-store
+ * @module tx/view/cm-store
  */
 
 const { releaseOrder, versionKey, likeEscape, VISIBILITY, STATE, DISPLAY_SEARCH_MIN } = require('./cs-store');
-const { CLOSED_STATUSES } = require('./proposal-content');
+
+// the statuses of a proposal that is finished with (the mappings module's proposals: a database
+// without them has none): what the maps' pages leave out when they count a mapping's proposals
+const CLOSED_STATUSES = ['rejected-closed', 'applied', 'closed'];
 
 const SNOMED = 'http://snomed.info/sct';
 const SNOMED_INTERNATIONAL = '900000000000207008';
@@ -73,8 +76,10 @@ class ConceptMapStore {
       return null;
     }
     const now = new Date();
-    await q.run(`INSERT INTO app_user (user_id, login, name, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE login = VALUES(login), name = COALESCE(VALUES(name), name), last_seen = VALUES(last_seen)`,
+    const update = this.db.dialect.name === 'sqlite'
+      ? 'ON CONFLICT (user_id) DO UPDATE SET login = excluded.login, name = COALESCE(excluded.name, name), last_seen = excluded.last_seen'
+      : 'ON DUPLICATE KEY UPDATE login = VALUES(login), name = COALESCE(VALUES(name), name), last_seen = VALUES(last_seen)';
+    await q.run(`INSERT INTO app_user (user_id, login, name, first_seen, last_seen) VALUES (?, ?, ?, ?, ?) ${update}`,
     [user.id, String(user.login || '').slice(0, 255), user.name ? String(user.name).slice(0, 512) : null, now, now]);
     return user.id;
   }
@@ -258,8 +263,8 @@ class ConceptMapStore {
       }
       await this.db.write(async (q) => {
         // (kept, so the lists of maps don't count millions of elements each time: schema.js)
-        await q.run(`UPDATE cm_group g SET element_count = (SELECT COUNT(*) FROM cm_element e WHERE e.group_id = g.group_id AND e.valid_to IS NULL)
-          WHERE g.map_id = ?`, [mapId]);
+        await q.run(`UPDATE cm_group SET element_count = (SELECT COUNT(*) FROM cm_element e WHERE e.group_id = cm_group.group_id AND e.valid_to IS NULL)
+          WHERE map_id = ?`, [mapId]);
         await q.run('UPDATE concept_map SET state = ? WHERE map_id = ?', [STATE.READY, mapId]);
       });
     } catch (e) {
@@ -436,7 +441,7 @@ class ConceptMapStore {
   /** Give a map a title, in its row and in the resource kept for it */
   async setTitle(mapId, title) {
     await this.db.write(async (q) => {
-      const row = await q.get('SELECT resource FROM concept_map WHERE map_id = ? FOR UPDATE', [mapId]);
+      const row = await q.get(`SELECT resource FROM concept_map WHERE map_id = ?${this.db.dialect.forUpdate}`, [mapId]);
       if (!row) {
         return;
       }
@@ -646,14 +651,15 @@ class ConceptMapStore {
     const args = [group.group_id];
     if (text) {
       const like = likeEscape(text);
-      where += ' AND (e.code LIKE ?';
+      const esc = this.db.dialect.likeEscape;
+      where += ` AND (e.code LIKE ?${esc}`;
       args.push(like + '%');
       if (text.length >= DISPLAY_SEARCH_MIN) {
-        where += ' OR e.display LIKE ?';
+        where += ` OR e.display LIKE ?${esc}`;
         args.push('%' + like + '%');
       }
       if (sourceLines.length && text.length >= DISPLAY_SEARCH_MIN) {
-        where += ` OR EXISTS (SELECT 1 FROM code c WHERE c.line_id IN (${sourceLines.map(() => '?').join(',')}) AND c.code = e.code AND c.display LIKE ?)`;
+        where += ` OR EXISTS (SELECT 1 FROM code c WHERE c.line_id IN (${sourceLines.map(() => '?').join(',')}) AND c.code = e.code AND c.display LIKE ?${esc})`;
         args.push(...sourceLines, '%' + like + '%');
       }
       where += ')';
@@ -957,4 +963,4 @@ class ConceptMapStore {
   }
 }
 
-module.exports = { ConceptMapStore, snomedEdition, SNOMED, SNOMED_INTERNATIONAL };
+module.exports = { ConceptMapStore, snomedEdition, SNOMED, SNOMED_INTERNATIONAL, CLOSED_STATUSES };
