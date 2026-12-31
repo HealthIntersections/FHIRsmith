@@ -106,6 +106,9 @@ class Engine {
     const want = opts.count >= 0 ? Math.max(opts.offset, 0) + opts.count : -1;
     // (the request's ECL time budget comes with its pause: provider.js _pause)
     const ev = new Evaluator(this.store, { trace, budget: opts.pause ? opts.pause.eclBudget : null });
+    // the system order's arrays, read on first use: waited for here rather than read in one step
+    // where the result is ordered (orders.js readyG)
+    if (this._order && this._order.readyG) yield* this._order.readyG(['rank', 'ids']);
     if (!trace) return yield* this._evaluate(ev, sel, want);
     const s = trace.open('evaluate selection', 'set', this.store.system);
     try {
@@ -190,6 +193,7 @@ class Engine {
         // review). wholeSystem: its
         // count=0 total is the code system's size, SqliteV2Provider.processSelection. Every code
         // otherwise, as ECL *: the system order, by id for SNOMED CT)
+        if (this._order.readyG) yield* this._order.readyG(['walk']);
         const walk = this._order.walk;
         const end = walk.length;
         const list = [];
