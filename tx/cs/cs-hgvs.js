@@ -85,6 +85,18 @@ class HGVSAnswers {
     }
   }
 
+  /** @returns {string[]} the codes kept that the service said are valid, in code order */
+  validCodes() {
+    const db = this._open();
+    if (!db) return [];
+    try {
+      return db.all('SELECT code FROM answer WHERE valid = 1 ORDER BY code', []).map(r => r.code);
+    } catch (e) {
+      if (this.log) this.log.warn(`HGVS: unable to read ${this.file}: ${e.message}`);
+      return [];
+    }
+  }
+
   /** @returns {{total: number, valid: number, oldest: number|null, newest: number|null}} what is kept */
   counts() {
     const db = this._open();
@@ -309,8 +321,19 @@ class HGVSServices extends CodeSystemProvider {
     };
   }
 
+  /**
+   * For an index of the content: HGVS codes can't be enumerated, so the ones the service has
+   * been asked about and found valid (the answers kept: none when they aren't kept)
+   */
+  async indexIterator() {
+    const answers = this.factory ? this.factory.answers : null;
+    return { known: answers ? answers.validCodes() : [], current: 0 };
+  }
+
   async nextContext(iteratorContext) {
-    
+    if (iteratorContext.known) {
+      return iteratorContext.current < iteratorContext.known.length ? new HGVSCode(iteratorContext.known[iteratorContext.current++]) : null;
+    }
     iteratorContext.next();
     return null;
   }

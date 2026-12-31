@@ -437,6 +437,8 @@ const MODULES = {
     consoleErrors: bool(),
     telnetErrors: bool(),
     pruneTerminologyCache: bool(),
+    // a browser for an endpoint's code systems and concept maps, at <endpoint>/browse (tx/view/README.md)
+    view: obj({ enabled: bool(), endpoint: str({ pattern: /^\/\S*$/, patternText: 'a path starting with /' }), file: str({ nonEmpty: true }), maxClosurePerConcept: positive() }),
     endpoints: arr(obj({
       path: str({ required: true, pattern: /^\/\S*$/, patternText: 'a path starting with /' }),
       fhirVersion: either(str({ required: true, nonEmpty: true }), num()),

@@ -1,6 +1,6 @@
-const { parseResource, readCodeSystem, extractVersion, closure } = require('../../mappings/cs-content');
-const { releaseOrder, likeEscape } = require('../../mappings/cs-store');
-const pages = require('../../mappings/pages');
+const { parseResource, readCodeSystem, extractVersion, closure } = require('../../tx/view/cs-content');
+const { releaseOrder, likeEscape } = require('../../tx/view/cs-store');
+const pages = require('../../tx/view/pages');
 
 function sample(overrides = {}) {
   return {

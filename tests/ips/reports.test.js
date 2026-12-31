@@ -215,7 +215,8 @@ describe('reports', () => {
           asked();
         }
         await gate;
-        const coding = body.parameter.find(p => p.name === 'codeableConcept').valueCodeableConcept.coding[0];
+        // (memberOf() asks about each coding of a CodeableConcept on its own)
+        const coding = body.parameter.find(p => p.name === 'coding').valueCoding;
         return { status: 200, resource: { resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: coding.code === '111' }] } };
       }
     };

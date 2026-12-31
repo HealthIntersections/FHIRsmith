@@ -54,6 +54,69 @@ describe('stall watchdog', () => {
     }
   }, 40000);
 
+  test('one operation\'s step that holds the loop: the verdict says so, and it is a warning', async () => {
+    const { OperationContext } = require('../../../tx/operation-context');
+    const { TestUtilities } = require('../../test-utilities');
+    const i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    const warnings = [];
+    const infos = [];
+    const log = { warn: (m) => warnings.push(m), info: (m) => infos.push(m), error: (m) => warnings.push('ERROR ' + m) };
+    const wd = startStallWatchdog({ thresholdSeconds: 1, dir, label: 'tx7', log });
+    try {
+      await new Promise(r => setTimeout(r, 1200)); // the worker starts
+      new OperationContext('en', i18n, null, 30); // an operation starts: its first step
+      heldHere(dir);
+      await new Promise(r => setTimeout(r, 2500));
+      const text = fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8');
+      expect(text).toMatch(/, in an operation's step of (\d+\.\ds|\d+ ms):/);
+      expect(text).toMatch(/verdict: one operation's step held the loop: (\d+\.\ds|\d+ ms) without a pause/);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('one operation\'s step held the loop');
+      expect(infos).toHaveLength(0);
+    } finally {
+      await wd.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40000);
+
+  test('load: many operations, each pausing, whose steps fill a turn - the verdict says so, and it is logged as information', async () => {
+    const { OperationContext } = require('../../../tx/operation-context');
+    const { TestUtilities } = require('../../test-utilities');
+    const i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    const warnings = [];
+    const infos = [];
+    const log = { warn: (m) => warnings.push(m), info: (m) => infos.push(m), error: (m) => warnings.push('ERROR ' + m) };
+    const wd = startStallWatchdog({ thresholdSeconds: 1, dir, label: 'tx6', log });
+    try {
+      await new Promise(r => setTimeout(r, 1200));
+      // 40 operations, steps of 40 ms each with a pause between: a turn of the loop is 1.6 s
+      await Promise.all(Array.from({ length: 40 }, async () => {
+        await new Promise(r => setImmediate(r));
+        const oc = new OperationContext('en', i18n, null, 60);
+        for (let k = 0; k < 4; k++) {
+          const until = Date.now() + 40;
+          while (Date.now() < until) { /* a step */ }
+          await oc.checkAndYield('test');
+        }
+      }));
+      await new Promise(r => setTimeout(r, 2500));
+      const files = fs.readdirSync(dir);
+      expect(files.length).toBeGreaterThan(0);
+      const verdicts = files.map(f => (fs.readFileSync(path.join(dir, f), 'utf8').match(/verdict: (.*)/) || [])[1]);
+      // (the first turn: each operation's first step; the later ones: a step each)
+      expect(verdicts.filter(v => v && v.startsWith('load: '))).not.toHaveLength(0);
+      expect(verdicts.every(v => v && v.startsWith('load: '))).toBe(true);
+      expect(infos.length).toBe(files.length);
+      expect(infos[0]).toMatch(/The event loop was busy for about \d+s .*load: \d+ operation steps ran one after another in this turn of the loop, the longest \d+ ms/);
+      expect(warnings).toHaveLength(0);
+    } finally {
+      await wd.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40000);
+
   test('a block only a little over the threshold is seen too', async () => {
     // a beat and a look once a second missed most of these: the beat is a threshold old for only
     // the last part of the block (tx.fhir.org: a 2.1 s block, with a 2 s threshold, had no file)

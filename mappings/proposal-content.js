@@ -18,8 +18,8 @@
  */
 
 const commonmark = require('commonmark');
-const { RELATIONSHIPS } = require('./cm-content');
-const { MAX_CODE_LENGTH } = require('./cs-content');
+const { RELATIONSHIPS } = require('../tx/view/cm-content');
+const { MAX_CODE_LENGTH } = require('../tx/view/cs-content');
 
 const ACTIONS = ['new', 'revise', 'delete'];
 const ACTION_LABELS = { new: 'New mapping', revise: 'Change', delete: 'Delete' };
@@ -33,7 +33,7 @@ const STATUS_LABELS = {
   'rejected-closed': 'Rejected (closed)', approved: 'Approved', applied: 'Applied', closed: 'Closed'
 };
 // no more comments on these
-const CLOSED_STATUSES = ['rejected-closed', 'applied', 'closed'];
+const { CLOSED_STATUSES } = require('../tx/view/cm-store');
 // applied: only by processing the proposal (to come), never chosen
 const EDITOR_STATUSES = STATUSES.filter(s => s !== 'applied');
 // the proposer may revise or withdraw it while it is in one of these

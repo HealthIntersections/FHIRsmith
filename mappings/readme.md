@@ -307,6 +307,14 @@ mappers (who may see every map); any other by the managers of the code system it
 it is known to be about one (only after the uploader is found to manage it), and by managers of
 every code system.
 
+## The pages without this module
+
+The code system and concept map pages, and the stores under them, are the tx module's
+(`tx/view/`: `browser.js`, `pages.js`, `cs-store.js`, `cm-store.js`, and the readers `cs-content.js`,
+`cm-content.js` and `cs-v2.js`). This module extends them with who may see what, uploads, owners,
+proposals and scores, over a MySQL database. The tx module can also show them by itself, over a
+copy of an endpoint's own content, with none of that: see [tx/view/README.md](../tx/view/README.md).
+
 ## Configuration
 
 ```jsonc

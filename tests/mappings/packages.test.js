@@ -134,7 +134,7 @@ describe('mappings: packages', () => {
   });
 
   test('the task page shows what was loaded and skipped, escaped', () => {
-    const { taskPage, uploadPage } = require('../../mappings/pages');
+    const { taskPage, uploadPage } = require('../../tx/view/pages');
     const result = { package: 'p#1', fhirVersion: 'R4', loaded: 1, skipped: 1,
       codeSystems: [{ file: 'a.json', url: 'http://x/a', version: '1', lineId: 3, versionId: 7, concepts: 12 },
         { file: 'b.json', url: '<script>x</script>', skipped: 'bad <b>' }], conceptMaps: [] };

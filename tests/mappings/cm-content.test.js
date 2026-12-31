@@ -1,8 +1,8 @@
 // The mappings module's ConceptMap reading: R3/R4/R5 to the rows of a map, with R5 relationships
 // only (an R4 equivalence becomes a relationship, and is not kept)
 
-const { parseMapResource, resourceTypeOf, readConceptMap, extractMap, splitCanonical } = require('../../mappings/cm-content');
-const pages = require('../../mappings/pages');
+const { parseMapResource, resourceTypeOf, readConceptMap, extractMap, splitCanonical } = require('../../tx/view/cm-content');
+const pages = require('../../tx/view/pages');
 
 const R4 = {
   resourceType: 'ConceptMap', url: 'http://example.org/cm', version: '1', status: 'active', name: 'Test',
@@ -280,7 +280,7 @@ describe('mappings: map pages escape what they show', () => {
 });
 
 describe('mappings: URLs contracted in the lists', () => {
-  const pagesModule = require('../../mappings/pages');
+  const pagesModule = require('../../tx/view/pages');
   const shown = (u) => pagesModule.contractedUrl(u);
   test('well known beginnings', () => {
     expect(shown('http://terminology.hl7.org/CodeSystem/v3-ActCode')).toBe('<code title="http://terminology.hl7.org/CodeSystem/v3-ActCode">' +

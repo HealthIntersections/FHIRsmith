@@ -5,16 +5,16 @@
 
 const { MappingsDatabase } = require('../../mappings/db');
 const { migrate } = require('../../mappings/schema');
-const { CodeSystemStore } = require('../../mappings/cs-store');
-const { ConceptMapStore } = require('../../mappings/cm-store');
+const { CodeSystemStore } = require('../../tx/view/cs-store');
+const { ConceptMapStore } = require('../../tx/view/cm-store');
 const { ProposalStore } = require('../../mappings/proposal-store');
-const { readCodeSystem, extractVersion, contentSource } = require('../../mappings/cs-content');
-const { readConceptMap, extractMap } = require('../../mappings/cm-content');
+const { readCodeSystem, extractVersion, contentSource } = require('../../tx/view/cs-content');
+const { readConceptMap, extractMap } = require('../../tx/view/cm-content');
 const {
   checkProposal, normaliseElement, renderMarkdown, elementJson, cardElement, sameElement, ProposalError
 } = require('../../mappings/proposal-content');
 const pp = require('../../mappings/proposal-pages');
-const pages = require('../../mappings/pages');
+const pages = require('../../tx/view/pages');
 const { testMysqlConfig } = require('../helpers/mysql-config');
 
 const BASE = {

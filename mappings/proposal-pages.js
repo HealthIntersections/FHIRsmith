@@ -13,7 +13,7 @@
  */
 
 const escape = require('escape-html');
-const { elementCard, lineLabel, userLabel, scoreBadge, RELATIONSHIP_LABELS, BASE } = require('./pages');
+const { elementCard, lineLabel, userLabel, scoreBadge, RELATIONSHIP_LABELS, BASE } = require('../tx/view/pages');
 const {
   renderMarkdown, ACTION_LABELS, KIND_LABELS, KINDS, DELETE_KINDS, STATUSES, STATUS_LABELS, EDITOR_STATUSES
 } = require('./proposal-content');
