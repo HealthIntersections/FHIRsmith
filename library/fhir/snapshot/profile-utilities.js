@@ -546,7 +546,6 @@ class ProfileUtilities {
     this.allowUnknownProfile = AllowUnknownProfile.ALL_TYPES;
     this.mappingMergeMode = 'APPEND'; // MappingMergeModeOption.APPEND
     this.forPublication = false;
-    this.obligationProfiles = [];
     this.wantThrowExceptions = false;
     this.suppressedMappings = [];
     this.parameters = null;
@@ -739,6 +738,12 @@ class ProfileUtilities {
   }
 
   // ---- the Java model's transient fields --------------------------------------------------------
+
+  /** whether the profile is marked as an obligation profile: by the flag as it is published, or by one of the two URLs it had before */
+  static isObligationProfile(sd) {
+    return sd !== null && sd !== undefined && (M.readBoolExtension(sd, M.ExtensionDefinitions.EXT_OBLIGATION_PROFILE_FLAG)
+      || M.readBoolExtension(sd, M.ExtensionDefinitions.EXT_OBLIGATION_PROFILE_FLAG_NEW) || M.readBoolExtension(sd, M.ExtensionDefinitions.EXT_OBLIGATION_PROFILE_FLAG_OLD));
+  }
 
   /** StructureDefinition.isGeneratingSnapshot() */
   static isGeneratingSnapshot(sd) {
@@ -1121,7 +1126,10 @@ class ProfileUtilities {
 
         this.copyInheritedExtensions(base, derived, webUrl);
 
-        this.findInheritedObligationProfiles(derived);
+        // the obligation profiles that this profile inherits from. They belong to this generation of this snapshot -
+        // they're passed to what needs them, not kept: this object goes on to generate other snapshots (it's called
+        // again from inside this one, for a type profile or an extension)
+        const obligationProfiles = this.findInheritedObligationProfiles(derived);
         // so we have two lists - the base list, and the differential list
         // the differential list is only allowed to include things that are in the base list, but
         // is allowed to include them multiple times - thereby slicing them
@@ -1139,7 +1147,7 @@ class ProfileUtilities {
 
         // we actually delegate the work to a subroutine so we can re-enter it with a different cursors
         const diff = this.cloneDiff(derived.differential); // we make a copy here because we're sometimes going to hack the differential while processing it. Have to migrate user data back afterwards
-        new (sgpp().SnapshotGenerationPreProcessor)(this).process(diff, derived);
+        new (sgpp().SnapshotGenerationPreProcessor)(this).process(diff, derived, base);
 
         let baseSnapshot = base.snapshot;
         if (derived.derivation === 'specialization') {
@@ -1153,7 +1161,7 @@ class ProfileUtilities {
 
         const mappingDetails = new (ma().MappingAssistant)(this.mappingMergeMode, base, derived, this.context.getFHIRVersion(), this.suppressedMappings);
 
-        ppp().ProfilePathProcessor.processPaths(this, base, derived, url, webUrl, diff, baseSnapshot, mappingDetails);
+        ppp().ProfilePathProcessor.processPaths(this, base, derived, url, webUrl, diff, baseSnapshot, mappingDetails, obligationProfiles);
 
         this.checkGroupConstraints(derived);
         this.removeTargetProfilesForOtherVersions(derived);
@@ -1165,7 +1173,7 @@ class ProfileUtilities {
               const existing = this.getElementInCurrentContext(e.path, snapshotList());
               if (existing !== null) {
                 M.setUserData(e, M.UserDataNames.SNAPSHOT_GENERATED_IN_SNAPSHOT, existing);
-                this.updateFromDefinition(existing, e, profileName, false, url, base, derived, 'StructureDefinition.differential.element[' + i + ']', mappingDetails, false);
+                this.updateFromDefinition(existing, e, profileName, false, url, base, derived, 'StructureDefinition.differential.element[' + i + ']', mappingDetails, false, obligationProfiles);
               } else {
                 const insertionPoint = this.findLastChildForParent(e.path, snapshotList());
                 const outcome = this.updateURLs(url, webUrl, M.copy(e), derived, true);
@@ -1213,6 +1221,7 @@ class ProfileUtilities {
           }
         }
         this.setIds(derived, false);
+        this.checkSliceSlicings(derived); // after the ids are set: it goes by them
 
         // debug output (log.debug of the differential, the processed diff and the snapshot): not ported
 
@@ -1614,17 +1623,22 @@ class ProfileUtilities {
     return path.includes('.') ? path.substring(0, path.lastIndexOf('.') + 1) : path;
   }
 
+  /**
+   * The obligation profiles that the profile says it inherits obligations from (and that have the same base as it)
+   */
   findInheritedObligationProfiles(derived) {
+    const obligationProfiles = [];
     const list = M.extensions(derived).filter(x => x.url === M.ExtensionDefinitions.EXT_OBLIGATION_INHERITS_NEW || x.url === M.ExtensionDefinitions.EXT_OBLIGATION_INHERITS_OLD);
     for (const ext of list) {
       const tv = M.extensionValue(ext);
       const op = this.findProfile(tv ? tv.v : {}, derived);
-      if (op !== null && op !== undefined && (M.readBoolExtension(op, M.ExtensionDefinitions.EXT_OBLIGATION_PROFILE_FLAG) || M.readBoolExtension(op, M.ExtensionDefinitions.EXT_OBLIGATION_PROFILE_FLAG_OLD))) {
+      if (ProfileUtilities.isObligationProfile(op)) {
         if (M.baseDefinitionNoVersion(derived) === M.baseDefinitionNoVersion(op)) {
-          this.obligationProfiles.push(op);
+          obligationProfiles.push(op);
         }
       }
     }
+    return obligationProfiles;
   }
 
   handleError(url, msg) {
@@ -1780,6 +1794,45 @@ class ProfileUtilities {
     return true;
   }
 
+  /**
+   * A slice can have a slicing of its own, that says how the slice is resliced (phone, with phone/work and phone/home). If
+   * this profile gives a slice a slicing, and the slice has no reslices, here or inherited, the slicing has no effect: it
+   * doesn't change the slicing that the slice is part of, which is what was probably meant. So there's a warning.
+   * A slicing that only restates the slicing of the slicer isn't kept in the snapshot, so it isn't seen here
+   */
+  checkSliceSlicings(derived) {
+    const list = M.items(derived.snapshot, 'element');
+    for (let i = 0; i < list.length; i++) {
+      const slice = list[i];
+      if (M.has(slice, 'sliceName') && M.has(slice, 'slicing') && M.has(slice, 'id')) {
+        let diffIndex = -1;
+        const diff = M.items(derived.differential, 'element');
+        for (let j = 0; j < diff.length; j++) {
+          if (slice.id === diff[j].id && M.has(diff[j], 'slicing')) {
+            diffIndex = j;
+          }
+        }
+        let resliced = false;
+        for (let j = i + 1; j < list.length && list[j].path.startsWith(slice.path); j++) {
+          if (list[j].path === slice.path && M.has(list[j], 'sliceName') && list[j].sliceName.startsWith(slice.sliceName + '/')) {
+            resliced = true;
+          }
+        }
+        let slicer = null;
+        for (let j = i - 1; j >= 0 && slicer === null; j--) {
+          if (list[j].path === slice.path && !M.has(list[j], 'sliceName')) {
+            slicer = list[j];
+          }
+        }
+        if (diffIndex >= 0 && !resliced && slicer !== null && M.has(slicer, 'slicing')) {
+          this.addMessage(this.makeMessage('ProfileValidator', 'business-rule', 'StructureDefinition.differential.element[' + diffIndex + ']',
+            this.context.formatMessage(I18nConstants.SLICE_SLICING_WITHOUT_RESLICES, slicer.id, ProfileUtilities.summarizeSlicing(slicer.slicing), slice.id, ProfileUtilities.summarizeSlicing(slice.slicing), slice.sliceName),
+            'warning'));
+        }
+      }
+    }
+  }
+
   checkGroupConstraints(derived) {
     const toRemove = [];
     //    List<ElementDefinition> processed = new ArrayList<>();
@@ -1887,7 +1940,7 @@ class ProfileUtilities {
   }
 
   checkDifferential(elements, type, url) {
-    const first = true;
+    let first = true;
     const t = urlTail(type);
     for (const ed of elements) {
       if (!M.has(ed, 'path')) {
@@ -1937,6 +1990,7 @@ class ProfileUtilities {
           }
         }
       }
+      first = false; // only the first element can be the root
     }
   }
 
@@ -2743,6 +2797,13 @@ class ProfileUtilities {
         }
       }
       // if (sd == null) log.debug("Failed to find referenced profile: " + type.getProfileList()): not ported
+      if (sd !== null && sd !== undefined && ProfileUtilities.isGeneratingSnapshot(sd)) {
+        // the elements of this profile are wanted (the differential goes below an element of this type), and its
+        // snapshot is still being generated - which can only be because it, or something it uses, wants the elements
+        // of the profile that is being generated here. Neither can be finished first. (A profile that only names the
+        // other as a type, and says nothing below it, needs no more than its root, and doesn't get here)
+        throw new M.DefinitionException(this.context.formatMessage(I18nConstants.SNAPSHOT_CIRCULAR_TYPE_PROFILES, src === null || src === undefined ? '?' : M.versionedUrl(src), M.versionedUrl(sd)));
+      }
     }
     if (sd === null || sd === undefined) {
       sd = this.context.fetchTypeDefinition(M.workingCode(type));

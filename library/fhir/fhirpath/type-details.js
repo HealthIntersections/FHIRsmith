@@ -247,6 +247,9 @@ class TypeDetails {
   addProfiledType(pt) {
     for (const et of this.types) {
       if (et.uri === pt.uri) {
+        if (et === pt) {
+          return; // the same object: nothing to add (and its lists can't be added to themselves)
+        }
         if (pt.profiles != null) {
           for (const p of pt.profiles) {
             if (et.profiles == null) {

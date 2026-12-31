@@ -80,6 +80,7 @@ const ExtensionDefinitions = Object.freeze({
   EXT_OBLIGATION_INHERITS_OLD: 'http://hl7.org/fhir/tools/StructureDefinition/inherit-obligations',
   EXT_OBLIGATION_PROFILE_FLAG: 'http://hl7.org/fhir/StructureDefinition/obligation-profile-flag',
   EXT_OBLIGATION_PROFILE_FLAG_OLD: 'http://hl7.org/fhir/tools/StructureDefinition/obligation-profile',
+  EXT_OBLIGATION_PROFILE_FLAG_NEW: 'http://hl7.org/fhir/StructureDefinition/obligation-profile',
   EXT_OBLIGATION_SOURCE: 'http://hl7.org/fhir/tools/StructureDefinition/snapshot-source',
   EXT_OBLIGATION_SOURCE_SHORT: 'source',
   EXT_OBLIGATION_TOOLS: 'http://hl7.org/fhir/tools/StructureDefinition/obligation',
@@ -109,6 +110,7 @@ const UserDataNames = Object.freeze({
   SNAPSHOT_GENERATED: 'profileutils.snapshot.generated',
   SNAPSHOT_GENERATED_IN_SNAPSHOT: 'profileutilities.snapshot.processed',
   SNAPSHOT_GENERATED_MESSAGES: 'profileutils.snapshot.generated.messages',
+  SNAPSHOT_IMPLIED_SLICE: 'snapshot.implied-slice', // a slice element added to the working differential, for a rule on something in a slice that has no slice element before it
   SNAPSHOT_INHERITED_INLINE_EXTENSION: 'SNAPSHOT_INHERITED_INLINE_EXTENSION',
   SNAPSHOT_IS_DERIVED: 'derived.fact',
   SNAPSHOT_ORIGINAL_MARKDOWN: 'SNAPSHOT_ORIGINAL_MARKDOWN',

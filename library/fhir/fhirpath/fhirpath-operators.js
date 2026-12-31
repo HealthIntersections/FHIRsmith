@@ -17,7 +17,8 @@
  */
 
 const { BigDecimal, RoundingMode } = require('../../utils/big-decimal');
-const { DateType, DateTimeType, TimeType, TemporalPrecision, CalendarField } = require('./date-time');
+const { DateType, DateTimeType, TimeType, TemporalPrecision } = require('./date-time');
+const dateArithmetic = require('./date-arithmetic');
 const { Element } = require('../element-model');
 const { Decimal, Pair } = require('../../../tx/library/ucum-types');
 // (fhirpath-execute.js has finished loading by the time it installs this)
@@ -41,9 +42,6 @@ const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.substring(1) : s);
 const INT_MIN = -2147483648;
 const INT_MAX = 2147483647;
 const inIntRange = (v) => v >= INT_MIN && v <= INT_MAX;
-
-/** more than any date or time can be moved by, in any unit (9999 years is about 3.2E14 milliseconds) */
-const MAX_DATE_ARITHMETIC = BigDecimal.parse('1E15');
 
 const QUANTITY_TYPES = ['Quantity', 'Age', 'Duration', 'Distance', 'Count', 'SimpleQuantity', 'MoneyQuantity'];
 
@@ -174,7 +172,40 @@ function isDecimal(value, allowExponent = true) {
   return !(haveExponent && !haveDigits);
 }
 
-/** As Java's Utilities.equivalent: the same, ignoring case (both empty is the same) */
+/**
+ * The text with no white space at either end, and each run of white space inside it as one space
+ * (FHIRPath string equivalence: "normalizing whitespace"; Java's Utilities.normaliseWhitespace)
+ */
+function normaliseWhitespace(s) {
+  let b = '';
+  let pending = false;
+  for (const ch of s) {
+    if (isJavaWhitespace(ch)) {
+      pending = b.length > 0;
+    } else {
+      if (pending) {
+        b += ' ';
+        pending = false;
+      }
+      b += ch;
+    }
+  }
+  return b;
+}
+
+/** As Java's Character.isWhitespace: the Unicode space separators other than the no-break ones, and the control characters that are white space */
+function isJavaWhitespace(ch) {
+  const c = ch.codePointAt(0);
+  if ((c >= 0x09 && c <= 0x0D) || (c >= 0x1C && c <= 0x1F)) {
+    return true;
+  }
+  if (c === 0x00A0 || c === 0x2007 || c === 0x202F) {
+    return false;
+  }
+  return c === 0x20 || c === 0x1680 || (c >= 0x2000 && c <= 0x200A) || c === 0x2028 || c === 0x2029 || c === 0x205F || c === 0x3000;
+}
+
+/** As Java's Utilities.equivalent: the same, ignoring case and normalising white space (both empty is the same) */
 function equivalentString(l, r) {
   if (noString(l) && noString(r)) {
     return true;
@@ -182,7 +213,7 @@ function equivalentString(l, r) {
   if (noString(l) || noString(r)) {
     return false;
   }
-  return l.toLowerCase() === r.toLowerCase();
+  return normaliseWhitespace(l).toLowerCase() === normaliseWhitespace(r).toLowerCase();
 }
 
 /**
@@ -280,6 +311,69 @@ function decEqual(left, right) {
     }
   }
   return removeTrailingZeros(left) === removeTrailingZeros(right);
+}
+
+const CALENDAR_KEYWORDS = ['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days', 'hour', 'hours', 'minute', 'minutes',
+  'second', 'seconds', 'millisecond', 'milliseconds'];
+
+/**
+ * Whether the value converts to a FHIRPath Quantity: a number does, and a Quantity (FHIR or System)
+ * does if its unit is a UCUM code, or it has no code and its unit is a calendar duration keyword. A
+ * FHIR Quantity with a unit that is only text, with no unit at all, or with a code from another
+ * system, does not
+ */
+function isFHIRPathQuantity(b) {
+  if (!isQuantityValue(b)) {
+    return true;
+  }
+  const q = makeQuantity(b);
+  if (q == null) {
+    return false;
+  }
+  if (hasCode(q)) {
+    return !hasSystem(q) || q.system === UCUM;
+  }
+  return hasUnit(q) && CALENDAR_KEYWORDS.includes(q.unit);
+}
+
+/**
+ * The types that a primitive value can be equal to values of: its own, and those that convert
+ * implicitly to it or that it converts implicitly to (https://hl7.org/fhirpath/#conversion): the
+ * numbers (Integer converts to Decimal), the dates (Date converts to DateTime), Time, Boolean, and
+ * String - all the FHIR types that are strings in FHIRPath, and anything else that has a value
+ */
+function equalityFamily(b) {
+  if (hasType(b, 'boolean')) {
+    return 'boolean';
+  } else if (hasType(b, 'integer', 'positiveInt', 'unsignedInt', 'integer64', 'decimal')) {
+    return 'number';
+  } else if (hasType(b, 'date', 'dateTime', 'instant')) {
+    return 'date';
+  } else if (hasType(b, 'time')) {
+    return 'time';
+  }
+  return 'string';
+}
+
+/**
+ * The value as a Quantity, for = and ~ with the other value: a Quantity is one, and when the other
+ * value is a Quantity, a number converts implicitly to a Quantity with the unit '1' (so 1 = 1 '1',
+ * and 1 is not 1 'mg')
+ */
+function quantityForEquality(value, other) {
+  const q = makeQuantity(value);
+  if (q != null) {
+    return q;
+  }
+  if (makeQuantity(other) != null && value.isPrimitive() && hasType(value, 'integer', 'positiveInt', 'unsignedInt', 'integer64', 'decimal')
+    && value.primitiveValue() != null && isNormalSizeDecimal(value.primitiveValue())) {
+    try {
+      return { value: BigDecimal.parse(value.primitiveValue()), unit: '1', system: UCUM, code: '1' };
+    } catch (e) {
+      return null;
+    }
+  }
+  return null;
 }
 
 /** 1 year is 1 years */
@@ -496,6 +590,11 @@ const methods = {
     this.checkAddOperands(context, left, right, expr, '+', isQuantityValue);
     const l = left[0];
     const r = right[0];
+    if (isQuantityArithmetic(l, r) && (!isFHIRPathQuantity(l) || !isFHIRPathQuantity(r))) {
+      // a Quantity whose unit is not a UCUM unit (or a calendar duration) does not convert to a FHIRPath Quantity:
+      // there is nothing to calculate with
+      return [];
+    }
     if (isQuantityArithmetic(l, r)) {
       const lq = this.asArithmeticQuantity(l);
       const rq = this.asArithmeticQuantity(r);
@@ -514,6 +613,11 @@ const methods = {
     this.checkAddOperands(context, left, right, expr, '-', (b) => hasType(b, 'Quantity'));
     const l = left[0];
     const r = right[0];
+    if (isQuantityArithmetic(l, r) && (!isFHIRPathQuantity(l) || !isFHIRPathQuantity(r))) {
+      // a Quantity whose unit is not a UCUM unit (or a calendar duration) does not convert to a FHIRPath Quantity:
+      // there is nothing to calculate with
+      return [];
+    }
     if (isQuantityArithmetic(l, r)) {
       const lq = this.asArithmeticQuantity(l);
       const rq = this.asArithmeticQuantity(r);
@@ -649,86 +753,58 @@ const methods = {
     }
   },
 
-  /** a date or date-time moved by a calendar duration (null: empty) */
+  /**
+   * a date or date-time moved by a duration (null: empty). Worked out on the text of the value
+   * (date-arithmetic.js), so that the result has the time zone offset and the precision of the value,
+   * and never the time zone of this system
+   */
   dateAdd(context, d, q, negate, holder) {
-    const result = d.copy();
-    if (q.value.abs().compareTo(MAX_DATE_ARITHMETIC) > 0) {
+    const value = d.getValueAsString();
+    if (value == null || q == null || q.value == null) {
       return null;
     }
-    const value = Number(q.value.longValue()) * (negate ? -1 : 1);
-    const unit = hasCode(q) ? q.code : q.unit;
-    const add = (field, v) => {
-      if (!inIntRange(v)) {
-        return false;
-      }
-      result.add(field, v);
-      return true;
-    };
-    let ok;
-    switch (unit) {
-      case 'years': case 'year':
-        ok = add(CalendarField.YEAR, value);
-        break;
-      case 'months': case 'month':
-        ok = add(CalendarField.MONTH, value);
-        break;
-      case 'a': case 'mo':
-        throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_QTY', q.code);
-      case 'weeks': case 'week': case 'wk':
-        ok = add(CalendarField.DATE, value * 7);
-        break;
-      case 'days': case 'day': case 'd':
-        ok = add(CalendarField.DATE, value);
-        break;
-      default:
-        ok = this.addTimeUnit(context, result, unit, q, negate, value, holder, add);
+    const date = d instanceof DateType;
+    const res = this.dateArithmetic(context, date ? dateArithmetic.Kind.DATE : dateArithmetic.Kind.DATETIME, value, q, negate, holder);
+    if (res == null) {
+      return null; // no result
     }
-    if (!ok) {
-      return null;
+    if (res.includes('T')) {
+      const dt = this.processDateConstant(context, res, holder);
+      return dt == null ? null : dt.value;
     }
-    const year = result.getYear();
-    return year == null || year < 1 || year > 9999 ? null : result;
+    return date ? new DateType(res) : new DateTimeType(res);
   },
 
   /** a time moved by a duration (null: empty) */
   timeAdd(context, d, q, negate, holder) {
-    const result = d.copy();
-    if (q.value.abs().compareTo(MAX_DATE_ARITHMETIC) > 0) {
+    let value = d.getValue();
+    if (value == null || q == null || q.value == null) {
       return null;
     }
-    const value = Number(q.value.longValue()) * (negate ? -1 : 1);
-    const add = (field, v) => {
-      if (!inIntRange(v)) {
-        return false;
-      }
-      result.add(field, v);
-      return true;
-    };
-    return this.addTimeUnit(context, result, hasCode(q) ? q.code : q.unit, q, negate, value, holder, add) ? result : null;
+    if (d.getPrecision() === TemporalPrecision.MINUTE && value.length > 5) {
+      value = value.substring(0, 5); // a time to the minute is kept with seconds of 00
+    }
+    const res = this.dateArithmetic(context, dateArithmetic.Kind.TIME, value, q, negate, holder);
+    const t = res == null ? null : this.processDateConstant(context, 'T' + res, holder);
+    return t == null ? null : t.value;
   },
 
-  /** hours, minutes, seconds (with any fraction, in milliseconds) and milliseconds */
-  addTimeUnit(context, result, unit, q, negate, value, holder, add) {
-    switch (unit) {
-      case 'hours': case 'hour': case 'h':
-        return add(CalendarField.HOUR, value);
-      case 'minutes': case 'minute': case 'min':
-        return add(CalendarField.MINUTE, value);
-      case 'seconds': case 'second': case 's': {
-        if (!add(CalendarField.SECOND, value)) {
-          return false;
-        }
-        const dec = (negate ? -1 : 1) * q.value.doubleValue() - value;
-        const ms = Math.trunc(dec * 1000);
-        if (ms !== 0) {
-          result.add(CalendarField.MILLISECOND, ms);
-        }
-        return true;
+  /** the value plus (or minus) the quantity, as date-arithmetic.js has it; null for no result */
+  dateArithmetic(context, kind, value, q, negate, holder) {
+    const unit = hasCode(q) ? q.code : q.unit;
+    try {
+      return dateArithmetic.add(kind, value, q.value, unit, negate);
+    } catch (e) {
+      if (!(e instanceof dateArithmetic.DateArithmeticError)) {
+        throw e;
       }
-      case 'milliseconds': case 'millisecond': case 'ms':
-        return add(CalendarField.MILLISECOND, value);
-      default:
-        throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_UNIT', q.code);
+      if (e.reason === 'definite') {
+        throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_QTY', unit);
+      } else if (e.reason === 'not-allowed') {
+        const type = kind === dateArithmetic.Kind.DATE ? 'Date' : kind === dateArithmetic.Kind.TIME ? 'Time' : 'DateTime';
+        throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_UNIT_TYPE', unit, type);
+      }
+      throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_UNIT', unit);
     }
   },
 
@@ -755,6 +831,11 @@ const methods = {
     this.checkMultiplyOperands(context, left, right, expr, '*', true);
     const l = left[0];
     const r = right[0];
+    if (isQuantityArithmetic(l, r) && (!isFHIRPathQuantity(l) || !isFHIRPathQuantity(r))) {
+      // a Quantity whose unit is not a UCUM unit (or a calendar duration) does not convert to a FHIRPath Quantity:
+      // there is nothing to calculate with
+      return [];
+    }
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
       const v = parseInt32(l.primitiveValue()) * parseInt32(r.primitiveValue());
       return inIntRange(v) ? [Element.system('Integer', v)] : [];
@@ -775,8 +856,14 @@ const methods = {
         const lp = isPlastic(lq);
         return listOf(toQuantityElement(this.scaleQuantity(lp ? rq : lq, (lp ? lq : rq).value, false)));
       }
+      const pl = this.qtyToPair(lq);
+      const pr = this.qtyToPair(rq);
+      if (pl == null || pr == null) {
+        // a quantity whose unit is not a UCUM unit does not convert to a FHIRPath quantity: no result
+        return [];
+      }
       try {
-        return [toQuantityElement(pairToQty(this.services.ucum.multiply(this.qtyToPair(lq), this.qtyToPair(rq))))];
+        return [toQuantityElement(pairToQty(this.services.ucum.multiply(pl, pr)))];
       } catch (e) {
         throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
       }
@@ -791,6 +878,11 @@ const methods = {
     this.checkMultiplyOperands(context, left, right, expr, '/', true);
     const l = left[0];
     const r = right[0];
+    if (isQuantityArithmetic(l, r) && (!isFHIRPathQuantity(l) || !isFHIRPathQuantity(r))) {
+      // a Quantity whose unit is not a UCUM unit (or a calendar duration) does not convert to a FHIRPath Quantity:
+      // there is nothing to calculate with
+      return [];
+    }
     if (hasType(l, ...NUMBER_TYPES) && hasType(r, ...NUMBER_TYPES)) {
       if (!isNormalSizeDecimal(l.primitiveValue()) || !isNormalSizeDecimal(r.primitiveValue())) {
         return [];
@@ -813,8 +905,14 @@ const methods = {
         // q / n: scaled, in q's unit
         return listOf(toQuantityElement(this.scaleQuantity(lq, rq.value, true)));
       }
+      const pl = this.qtyToPair(lq);
+      const pr = this.qtyToPair(rq);
+      if (pl == null || pr == null) {
+        // a quantity whose unit is not a UCUM unit does not convert to a FHIRPath quantity: no result
+        return [];
+      }
       try {
-        return [toQuantityElement(pairToQty(this.services.ucum.divideBy(this.qtyToPair(lq), this.qtyToPair(rq))))];
+        return [toQuantityElement(pairToQty(this.services.ucum.divideBy(pl, pr)))];
       } catch (e) {
         return [];
       }
@@ -829,6 +927,11 @@ const methods = {
     this.checkMultiplyOperands(context, left, right, expr, 'div', false);
     const l = left[0];
     const r = right[0];
+    if (isQuantityArithmetic(l, r) && (!isFHIRPathQuantity(l) || !isFHIRPathQuantity(r))) {
+      // a Quantity whose unit is not a UCUM unit (or a calendar duration) does not convert to a FHIRPath Quantity:
+      // there is nothing to calculate with
+      return [];
+    }
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
       const divisor = parseInt32(r.primitiveValue());
       const dividend = parseInt32(l.primitiveValue());
@@ -857,6 +960,11 @@ const methods = {
     this.checkMultiplyOperands(context, left, right, expr, 'mod', false);
     const l = left[0];
     const r = right[0];
+    if (isQuantityArithmetic(l, r) && (!isFHIRPathQuantity(l) || !isFHIRPathQuantity(r))) {
+      // a Quantity whose unit is not a UCUM unit (or a calendar duration) does not convert to a FHIRPath Quantity:
+      // there is nothing to calculate with
+      return [];
+    }
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
       const modulus = parseInt32(r.primitiveValue());
       return modulus === 0 ? [] : [Element.system('Integer', parseInt32(l.primitiveValue()) % modulus || 0)];
@@ -1086,27 +1194,41 @@ const methods = {
     if (left.length !== right.length) {
       return this.makeBoolean(true);
     }
+    // A != B is (A = B).not(): the collections are not equal as soon as one pair of items is not equal
     let nil = false;
     for (let i = 0; i < left.length; i++) {
       const eq = this.doEquals(left[i], right[i]);
       if (eq == null) {
         nil = true;
-      } else if (eq === true) {
-        return this.makeBoolean(false);
+      } else if (eq === false) {
+        return this.makeBoolean(true);
       }
     }
-    return nil ? [] : this.makeBoolean(true);
+    return nil ? [] : this.makeBoolean(false);
   },
 
   /** true, false or null (empty) */
   doEquals(left, right) {
-    const lq = makeQuantity(left);
-    const rq = makeQuantity(right);
+    const lq = quantityForEquality(left, right);
+    const rq = quantityForEquality(right, left);
     if (lq != null && rq != null) {
       return this.qtyEqual(lq, rq);
     } else if (hasPrimitiveValue(left) !== hasPrimitiveValue(right)) {
       // a primitive and a complex value are different types, so they are not equal
       return false;
+    } else if (left.isPrimitive() && right.isPrimitive() && equalityFamily(left) !== equalityFamily(right)) {
+      // values are only equal if they are of the same type, or one converts implicitly to the type of the other
+      // (Integer to Decimal, Date to DateTime). A String converts to nothing implicitly: 1 = '1' is false
+      return false;
+    } else if (hasType(left, ...DATE_TYPES, 'time') && hasType(right, ...DATE_TYPES, 'time')
+      && (left.primitiveValue() == null || right.primitiveValue() == null)) {
+      // a date or time with no value (an extension in its place, say): nothing to compare, as for < and >
+      return null;
+    } else if (hasType(left, 'time') && hasType(right, 'time')) {
+      // by hour, minute and second, as < and > compare them: 10:30:00 is 10:30:00.0. Different precisions
+      // (10:30 and 10:30:00) can't be compared: empty
+      const i = compareTimeElements(left, right);
+      return i == null ? null : i === 0;
     } else if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right));
     } else if (hasType(left, 'decimal') || hasType(right, 'decimal')) {
@@ -1162,6 +1284,10 @@ const methods = {
           }
         }
       }
+    }
+    // values of types that don't convert to one another are not equal, whatever their text: 1 and '1' are two values
+    for (let i = 0; i < focus.length; i++) {
+      keys[i] = equalityFamily(focus[i]) + ':' + keys[i];
     }
     return keys;
   },
@@ -1229,8 +1355,8 @@ const methods = {
   },
 
   doEquivalent(left, right) {
-    const lq = makeQuantity(left);
-    const rq = makeQuantity(right);
+    const lq = quantityForEquality(left, right);
+    const rq = quantityForEquality(right, left);
     if (lq != null && rq != null) {
       return this.qtyEquivalent(lq, rq);
     }
@@ -1243,6 +1369,11 @@ const methods = {
     if (hasType(left, ...NUMBER_TYPES) && hasType(right, ...NUMBER_TYPES)) {
       return equivalentNumber(left.primitiveValue(), right.primitiveValue());
     }
+    if (hasType(left, 'time') && hasType(right, 'time')) {
+      // times that differ in precision are not equivalent
+      const i = left.primitiveValue() == null || right.primitiveValue() == null ? null : compareTimeElements(left, right);
+      return i != null && i === 0;
+    }
     if (hasType(left, ...DATE_TYPES, 'time') && hasType(right, ...DATE_TYPES, 'time')) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right)) === true;
     }
@@ -1250,7 +1381,8 @@ const methods = {
       return equivalentString(this.convertToString(left), this.convertToString(right));
     }
     if (left.isPrimitive() && right.isPrimitive()) {
-      return equivalentString(left.primitiveValue(), right.primitiveValue());
+      // (as for equality: values of types that don't convert to one another are not equivalent)
+      return equalityFamily(left) === equalityFamily(right) && equivalentString(left.primitiveValue(), right.primitiveValue());
     }
     if (!left.isPrimitive() && !right.isPrimitive()) {
       // the same properties, and each value on one side equivalent to the one in the same place on the other
@@ -1435,6 +1567,6 @@ function install(FHIRPathEngine) {
 }
 
 module.exports = {
-  install, capitalize, makeQuantity, decEqual, equivalentNumber, equivalentString, isDecimal, compareDeep, equalsDeep, calendarUnit,
+  install, capitalize, makeQuantity, decEqual, equivalentNumber, equivalentString, normaliseWhitespace, isDecimal, compareDeep, equalsDeep, calendarUnit,
   isNormalSizeDecimal, isNormalSizeBigDecimal, MAX_DECIMAL_SIZE, UCUM
 };
