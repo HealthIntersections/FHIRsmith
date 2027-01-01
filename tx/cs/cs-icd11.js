@@ -601,6 +601,31 @@ class ICD11Services extends BaseCSServices {
     return defs;
   }
 
+  /** For an index of the content: the short code (1A00), which is how most people know a concept whose code is its entity id */
+  async indexTerms(context) {
+    const ctxt = await this.#ensureContext(context);
+    return ctxt && !(ctxt instanceof ICD11Expression) && ctxt.code ? [ctxt.code] : [];
+  }
+
+  /**
+   * For an index of the content: everything designations() gives (index terms, inclusions,
+   * fully specified names, and titles in the other languages), with WHO's name for each
+   */
+  async indexDesignations(context) {
+    const ctxt = await this.#ensureContext(context);
+    if (!ctxt || ctxt instanceof ICD11Expression) return [];
+    const rows = await this.#all(
+      `SELECT lang, kind, value FROM designation WHERE concept = ? ORDER BY lang, seq`,
+      [ctxt.id]);
+    const out = [];
+    for (const r of rows) {
+      if (NOT_A_DESIGNATION.has(r.kind)) continue;
+      const value = (r.value || '').trim();
+      if (value) out.push({ language: r.lang, use: { system: SCHEMA_NS, code: r.kind }, value });
+    }
+    return out;
+  }
+
   async properties(context) {
     const ctxt = await this.#ensureContext(context);
     if (!ctxt) return [];

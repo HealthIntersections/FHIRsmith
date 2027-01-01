@@ -2,12 +2,31 @@
 .mappings-browser { display: flex; align-items: flex-start; margin-top: 8px; }
 /* the left's width: set by dragging the splitter (browser.js), as a percentage */
 .mappings-left { flex: 0 0 var(--mappings-left, 38%); max-width: var(--mappings-left, 38%); min-width: 0; }
+/* the search of every code system: a table of matches on the left, so it is wider (and its width is kept apart: browser.js) */
+.mappings-browser-all .mappings-left { flex-basis: var(--mappings-left, 55%); max-width: var(--mappings-left, 55%); }
+.mappings-search-results { font-size: 13px; table-layout: fixed; width: 100%; }
+.mappings-search-results th:nth-child(1) { width: 20%; }
+.mappings-search-results th:nth-child(2) { width: 36%; }
+.mappings-search-results th:nth-child(3) { width: 26%; }
+.mappings-search-results th:nth-child(4) { width: 18%; }
+.mappings-search-results td { overflow-wrap: break-word; }
+/* a long code (a URL) breaks where it must; a SNOMED CT version ([edition]/date) stays whole */
+.mappings-search-results td code { white-space: normal; overflow-wrap: anywhere; }
+.mappings-search-results td:nth-child(4) span[title] { white-space: nowrap; }
+/* an inactive code: greyed */
+.mappings-search-results tr.mappings-inactive td, .mappings-search-results tr.mappings-inactive a,
+.mappings-search-results tr.mappings-inactive code, .mappings-search-results tr.mappings-inactive .mappings-abbr { color: #999; }
+.mappings-rel-list { margin: 4px 0 10px 0; padding-left: 20px; }
+.mappings-rel-more { margin: -6px 0 10px 0; }
+.mappings-rel-more > summary { cursor: pointer; color: #337ab7; }
 .mappings-splitter { flex: 0 0 9px; align-self: stretch; min-height: 200px; margin: 0 6px; cursor: col-resize;
   background: linear-gradient(to right, transparent 4px, #ddd 4px, #ddd 5px, transparent 5px); touch-action: none; }
 .mappings-splitter:hover, .mappings-splitter:focus, .mappings-splitter.mappings-dragging {
   background: linear-gradient(to right, transparent 3px, #9ab 3px, #9ab 6px, transparent 6px); outline: none; }
 body.mappings-resizing { cursor: col-resize; user-select: none; }
 .mappings-right { flex: 1 1 auto; min-width: 0; }
+.mappings-search-head { margin: 0 0 6px 0; }
+.mappings-search-head a { margin-left: 12px; }
 .mappings-left .mappings-all { display: block; font-weight: normal; margin: 4px 0 8px 0; }
 .mappings-results { list-style: none; padding: 0; margin: 0; max-height: 70vh; overflow-y: auto; }
 .mappings-results li { padding: 2px 4px; border-bottom: 1px solid #f0f0f0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

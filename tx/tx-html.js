@@ -170,6 +170,14 @@ function setSyndicationFeed(enabled) {
   syndicationFeed = enabled === true;
 }
 
+// Where the view of the content is (modules.tx.view: <its endpoint>/browse), or null: the nav's
+// Browse item, on every endpoint's pages (they serve the same library)
+let browsePath = null;
+
+function setBrowsePath(path) {
+  browsePath = typeof path === 'string' && path ? path : null;
+}
+
 /**
  * JSON, XML or YAML source on a page, as a <pre><code class="language-..."> block: the browser
  * highlights it (static/assets/js/prism.js), and without JavaScript it is the same text, plain.
@@ -343,7 +351,8 @@ class TxHtmlRenderer {
       libraryLink: publishLibrarySource
         ? '<a href="' + escape(endpoint.path) + '/library" style="color: gold">Library</a>  &nbsp;|&nbsp;'
         : '',
-      robotsMeta: noindex ? '<meta name="robots" content="noindex, nofollow"/>' : ''
+      robotsMeta: noindex ? '<meta name="robots" content="noindex, nofollow"/>' : '',
+      browseLink: browsePath ? '<a href="' + escape(browsePath) + '" style="color: gold">Browse</a>  &nbsp;|&nbsp;' : ''
     };
     // the OpenAPI description, on the endpoints it describes (R5)
     if (txOpenApi.describes(endpoint.fhirVersion)) {
@@ -2306,5 +2315,5 @@ class TxHtmlRenderer {
 module.exports = {
   TxHtmlRenderer, capResourceCodes, loadTemplate, acceptsHtml,
   setPublishLibrarySource, publishesLibrarySource, buildLibrarySourcePage,
-  setSyndicationFeed
+  setSyndicationFeed, setBrowsePath
 };

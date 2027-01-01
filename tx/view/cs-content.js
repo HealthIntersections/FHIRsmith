@@ -287,4 +287,4 @@ function contentSource(content, batch = 5000) {
   };
 }
 
-module.exports = { parseResource, readCodeSystem, extractVersion, closure, closureOf, contentSource, FHIR_VERSIONS, MAX_CODE_LENGTH };
+module.exports = { parseResource, readCodeSystem, extractVersion, propertyValue, closure, closureOf, contentSource, FHIR_VERSIONS, MAX_CODE_LENGTH };

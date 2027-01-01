@@ -180,6 +180,8 @@ const CASES = {
     [D, '0001', '1', 'year', true, null],
     [D, '2014-06-15', '1E16', 'days', false, null],
     [D, '2014-06-15', '1E400', 'days', false, null],
+    [D, '2014-06-15', '1E-400', 'days', false, null],
+    [DT, '2014-06-15T10:30:00', '1E-400', 'milliseconds', false, null],
     [D, '2014-06-15', '100000000', 'years', false, null],
     [DT, '2014-06-15T10:30:00', '1E16', 'seconds', false, null],
     [D, '2014-13-01', '1', 'day', false, null],

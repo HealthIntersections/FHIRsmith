@@ -109,6 +109,12 @@ describe('module paragraphs', () => {
     tx.stats = statsWith({});
     expect(tx.dailyReport({ since: SINCE, now: NOW })).toBe('No requests were served.');
 
+    // the terminology browser's pages: said on their own, and not among the requests
+    tx.stats = statsWith({ '$expand': 3400, 'browse': 1234, 'home': 20 }, { '/tx/r5': {} });
+    expect(tx.dailyReport({ since: SINCE, now: NOW })).toBe('3,420 requests were served: $expand 3,400, home 20. The terminology browser had 1,234 hits.');
+    tx.stats = statsWith({ 'browse': 1 }, { '/tx/r5': {} });
+    expect(tx.dailyReport({ since: SINCE, now: NOW })).toBe('No requests were served. The terminology browser had 1 hit.');
+
   });
 
   test('rest: reads, searches, writes and transactions for each endpoint', () => {

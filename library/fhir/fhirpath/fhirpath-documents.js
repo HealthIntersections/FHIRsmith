@@ -793,7 +793,7 @@ const ELEMENT_ATTRIBUTE_NAMES = ['a.href', 'a.name', 'img.src', 'img.border', 'd
   'a.charset', 'a.type', 'a.hreflang', 'a.rel', 'a.rev', 'a.shape', 'a.coords', 'img.alt', 'img.longdesc', 'img.height',
   'img.width', 'img.usemap', 'img.ismap', 'map.name', 'area.shape', 'area.coords', 'area.href', 'area.nohref', 'area.alt',
   'table.summary', 'table.width', 'table.border', 'table.frame', 'table.rules', 'table.cellspacing', 'table.cellpadding',
-  'pre.space', 'td.nowrap'];
+  'pre.space', 'td.nowrap', 'th.nowrap'];
 
 /** Whether the elements and attributes are those the narrative may have (Java's checkHtmlNames) */
 function checkHtmlNames(node, block) {

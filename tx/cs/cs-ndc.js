@@ -27,6 +27,8 @@ const NDC_CODE11_PREFERENCE = 'pkg.Active DESC, pkg.LastSeen DESC, pkg.NDCKey';
 
 // how many codes a filter reads from the database at a time
 const NDC_FILTER_PAGE = 500;
+// and how many packages the index's map reads at a time (indexMaps)
+const NDC_INDEX_PAGE = 5000;
 
 /**
  * The version of an NDC distribution is its date as YYYYMMDD, as the HL7 page for NDC says.
@@ -529,13 +531,7 @@ class NdcServices extends CodeSystemProvider {
         if (v === 'product') {
           return { products: true, packages: false, check: (c) => !c.isPackage };
         }
-        const hyphen = v === '10-digit';
-        return {
-          products: false, packages: true, code11: !hyphen, form: v,
-          // an 11 digit code shared by two packages is listed once, as the package it resolves to
-          packageWhere: hyphen ? null : `pkg.NDCKey = (SELECT o.NDCKey FROM NDCPackages o WHERE o.Code11 = pkg.Code11 ORDER BY ${NDC_CODE11_PREFERENCE.replace(/pkg\./g, 'o.')} LIMIT 1)`,
-          check: (c) => c.isPackage && c.code.includes('-') === hyphen
-        };
+        return NdcServices.packageFormSpec(v);
       }
       default:
         return null;
@@ -699,11 +695,88 @@ class NdcServices extends CodeSystemProvider {
     return { total: await this.totalCount(), set: { spec: all, _iterator: null } };
   }
 
+  /**
+   * The packages written one way: code-type = 10-digit (with hyphens) or 11-digit
+   * @param {string} form - '10-digit' or '11-digit'
+   */
+  static packageFormSpec(form) {
+    const hyphen = form === '10-digit';
+    return {
+      products: false, packages: true, code11: !hyphen, form,
+      // an 11 digit code shared by two packages is listed once, as the package it resolves to
+      packageWhere: hyphen ? null : `pkg.NDCKey = (SELECT o.NDCKey FROM NDCPackages o WHERE o.Code11 = pkg.Code11 ORDER BY ${NDC_CODE11_PREFERENCE.replace(/pkg\./g, 'o.')} LIMIT 1)`,
+      check: (c) => c.isPackage && c.code.includes('-') === hyphen
+    };
+  }
+
   async nextContext(iteratorContext) {
+    if (iteratorContext && iteratorContext.parts) {
+      // (indexIterator: one iterator after another)
+      while (iteratorContext.at < iteratorContext.parts.length) {
+        const next = await this.filterConcept(null, iteratorContext.parts[iteratorContext.at].set);
+        if (next) {
+          return next;
+        }
+        iteratorContext.at++;
+      }
+      return null;
+    }
     if (!iteratorContext || !iteratorContext.set) {
       return null;
     }
     return await this.filterConcept(null, iteratorContext.set);
+  }
+
+  /**
+   * For an index of the content: every code, in every form. iterator() gives the products and
+   * the packages' 10-digit codes; a package's 11-digit code is a code too (what claims carry),
+   * so those follow
+   */
+  async indexIterator() {
+    return { parts: [await this.iterator(null), { set: { spec: NdcServices.packageFormSpec('11-digit'), _iterator: null } }], at: 0 };
+  }
+
+  /** For an index of the content: none (they are a query a code, for 1.7 million codes) */
+  async indexProperties() {
+    return [];
+  }
+
+  /**
+   * For an index of the content (cs-api.js indexMaps): each package's 10-digit code to its
+   * 11-digit form. Two packages can have the same 11-digit form; a 10-digit code is one package's
+   */
+  async indexMaps() {
+    const url = this.system();
+    const version = this.version();
+    const all = (sql, args) => this.#all(sql, args);
+    const elements = async function* () {
+      const seen = new Set();
+      let last = 0;
+      for (;;) {
+        const rows = await all(`SELECT NDCKey, Code, Code11 FROM NDCPackages WHERE NDCKey > ? ORDER BY NDCKey LIMIT ${NDC_INDEX_PAGE}`, [last]);
+        if (!rows.length) {
+          return;
+        }
+        last = rows[rows.length - 1].NDCKey;
+        const batch = [];
+        for (const row of rows) {
+          if (row.Code && row.Code11 && row.Code !== row.Code11 && !seen.has(row.Code)) {
+            seen.add(row.Code);
+            batch.push({ code: row.Code, display: null, valueSet: null, noMap: false, comment: null,
+              targets: [{ code: row.Code11, display: null, valueSet: null, relationship: 'equivalent', comment: null, attrs: [] }] });
+          }
+        }
+        yield batch;
+      }
+    };
+    const map = { resourceType: 'ConceptMap', url: `${url}?fhir_cm=code11`, version, name: 'NDCPackageCode11', title: 'NDC 10-digit to 11-digit package codes',
+      status: 'active', description: 'Each NDC package\'s 10-digit code (as the FDA lists it, with hyphens) and its 11-digit form (as claims carry it)' };
+    return [{
+      header: { url: map.url, version, name: map.name, title: map.title, status: map.status, publisher: null, description: map.description,
+        sourceScope: null, targetScope: null, resource: JSON.stringify(map) },
+      attributes: [], counts: null,
+      groups: [{ seq: 0, source: { uri: url, version }, target: { uri: url, version }, unmapped: null, elements: elements() }]
+    }];
   }
 
   versionAlgorithm() {

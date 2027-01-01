@@ -971,6 +971,66 @@ class CodeSystemProvider {
   }
 
   /**
+   * A concept's properties, for an index of the content (with indexIterator()): by default, all
+   * that properties() gives. A provider whose properties cost a query a concept, and that lists
+   * a great many concepts (NDC), gives none, or only the cheap ones.
+   * @param {CodeSystemProviderContext} context
+   * @returns {Promise<CodeSystem.concept.property[]>}
+   */
+  async indexProperties(context) {
+    return await this.properties(context, ['*']);
+  }
+
+  /**
+   * Other text a concept should be found by in an index of the content, besides its code, its
+   * display and its designations: another form of its code (ICD-11: the short code, where the
+   * code is the entity id).
+   * @param {CodeSystemProviderContext} context
+   * @returns {Promise<string[]>} none, by default
+   */
+  // eslint-disable-next-line no-unused-vars
+  async indexTerms(context) { return []; }
+
+  /**
+   * A concept's designations, for an index of the content (with indexIterator()): in every
+   * language the provider has, as CodeSystem.concept.designation (language, use, value). The
+   * display needn't be left out: whoever indexes drops it. None by default, since listing them
+   * costs a provider a query a concept; a provider that can afford it gives them (ICD-11).
+   * @param {CodeSystemProviderContext} context
+   * @returns {Promise<{language: string, use: {system: string, code: string, display: string}, value: string}[]>}
+   */
+  // eslint-disable-next-line no-unused-vars
+  async indexDesignations(context) { return []; }
+
+  /**
+   * The concept maps the provider can give for an index of its content, with indexIterator():
+   * what it knows that relates its own codes (NDC: each package's 10-digit code to its 11-digit
+   * form). They are for browsing (tx/view/view.js), not for $translate, which doesn't know of
+   * them. Each is the rows of a map, as tx/view/cm-content.js extractMap gives them:
+   *
+   *   { header: { url, version, name, title, status, publisher, description, sourceScope, targetScope, resource },
+   *     attributes: [], counts: null,
+   *     groups: [{ seq, source: { uri, version }, target: { uri, version }, unmapped: null,
+   *       elements: an async iterable of batches of
+   *         { code, display, valueSet: null, noMap: false, comment: null,
+   *           targets: [{ code, display, valueSet: null, relationship, comment: null, attrs: [] }] } }] }
+   *
+   * A source code appears once in a group.
+   * @returns {Promise<Object[]>} none, by default
+   */
+  async indexMaps() { return []; }
+
+  /**
+   * What says that the content indexIterator() gives has changed, when the version doesn't: an
+   * index (tx/view/view.js) goes through the content again only when the version or this does.
+   * Nothing, by default: a code system's content can't change without its version changing. A
+   * provider that lists what it has come to know (HGVS: the codes it has found valid) says how
+   * much that is.
+   * @returns {Promise<string|null>}
+   */
+  async indexKey() { return null; }
+
+  /**
    
    * @param {CodeSystemIterator} context
    * @returns {CodeSystemProviderContext} the next concept, or null

@@ -501,6 +501,10 @@ const methods = {
   funcToDecimal(context, focus) {
     const s = this.convertToString(focus);
     const result = [];
+    if (focus.length === 1 && NUMBER_TYPES.includes(focus[0].fhirType()) && focus[0].primitiveValue() != null && isNormalSizeDecimal(s)) {
+      // already a number, however it is written (1e3 is a decimal, though it's not text that converts to one)
+      return [decimalOf(focus[0].primitiveValue())];
+    }
     if (isDecimalText(s) && isNormalSizeDecimal(s)) {
       result.push(decimalOf(s));
     }
@@ -803,6 +807,12 @@ const methods = {
         return null;
       }
       // an Integer to the power of an Integer is an Integer (if it is too big for one: no result)
+      if (whole === 0 || whole === 1 || whole === -1) {
+        // these never get too big, whatever the exponent: the sign of -1 goes by whether the exponent is odd
+        const r = whole === 0 ? (wholeExp === 0 ? 1 : 0) : (whole === 1 || wholeExp % 2 === 0) ? 1 : -1;
+        return [Element.system('Integer', r)];
+      }
+      // (anything else to a power over 64 is too big, so the exponent needn't be any bigger than that)
       const v = BigInt(whole) ** BigInt(Math.min(wholeExp, 64));
       return v >= -2147483648n && v <= 2147483647n ? [Element.system('Integer', Number(v))] : [];
     });

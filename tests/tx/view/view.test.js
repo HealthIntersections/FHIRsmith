@@ -37,14 +37,41 @@ class Listed extends CodeSystemProvider {
   async iterator() { return { at: 0 }; }
   async nextContext(it) { return it.at < this.codes.length ? this.codes[it.at++] : null; }
   async code(ctx) { return ctx.code; }
-  async display(ctx) { return ctx.display; }
+  async display(ctx) {
+    if (ctx.display === undefined) {
+      throw new Error('This code has no description');
+    }
+    return ctx.display;
+  }
   async definition() { return null; }
   async isInactive(ctx) { return !!ctx.inactive; }
+}
+
+/** One that also gives a map between its own codes, for the index: each code to the next */
+class WithMap extends Listed {
+  async indexMaps() {
+    const codes = this.codes;
+    const elements = async function* () {
+      yield codes.slice(0, -1).map((c, i) => ({ code: c.code, display: null, valueSet: null, noMap: false, comment: null,
+        targets: [{ code: codes[i + 1].code, display: null, valueSet: null, relationship: 'equivalent', comment: null, attrs: [] }] }));
+    };
+    return [{ header: { url: 'http://example.org/listed?fhir_cm=next', version: '2', name: 'Next', title: 'Listed: next', status: 'active', publisher: null, description: null,
+      sourceScope: null, targetScope: null, resource: '{}' }, attributes: [], counts: null,
+    groups: [{ seq: 0, source: { uri: 'http://example.org/listed', version: '2' }, target: { uri: 'http://example.org/listed', version: '2' }, unmapped: null, elements: elements() }] }];
+  }
 }
 
 /** One that has a hierarchy and no iteratorAll: walked down from its roots */
 class Tree extends Listed {
   hasParents() { return true; }
+  // (as ICD-11 has: a property the provider reports, and another form of the code to be found by)
+  propertyDefinitions() { return [{ code: 'shortCode', uri: 'http://example.org/short', type: 'code', description: 'The short code' }]; }
+  async properties(ctx) { return ctx.short ? [{ code: 'shortCode', valueCode: ctx.short }] : []; }
+  async indexTerms(ctx) { return ctx.short ? [ctx.short] : []; }
+  // (and its designations: the display among them, which isn't one)
+  async indexDesignations(ctx) {
+    return ctx.short ? [{ language: 'en', use: null, value: ctx.display }, { language: 'fr', use: { system: 'http://example.org/use', code: 'synonym' }, value: 'Dessous autrement' }] : [];
+  }
   async iterator(ctx) { return { at: 0, list: this.codes.filter(c => (c.parent || null) === (ctx ? ctx.code : null)) }; }
   async nextContext(it) { return it.at < it.list.length ? it.list[it.at++] : null; }
 }
@@ -63,7 +90,7 @@ function codeSystems(list) {
 }
 
 const CS = { resourceType: 'CodeSystem', url: 'http://example.org/res', version: '1.0.0', status: 'active', content: 'complete',
-  concept: [{ code: 'R1', display: 'Resource one', concept: [{ code: 'R1a', display: 'Resource one a' }] }, { code: 'R2', display: 'Resource two' }] };
+  concept: [{ code: 'R1', display: 'Resource one', concept: [{ code: 'R1a', display: 'Resource one a' }] }, { code: 'R2', display: 'Resource two', designation: [{ language: 'de', value: 'Zweite Ressource' }, { value: 'Resource two' }] }] };
 const CM = { resourceType: 'ConceptMap', url: 'http://example.org/cm', version: '1', status: 'active',
   group: [{ source: 'http://example.org/res', target: 'http://example.org/listed',
     element: [{ code: 'R1', target: [{ code: 'L1', relationship: 'equivalent' }] }] }] };
@@ -81,8 +108,9 @@ describe('mappings: the view of the tx server\'s content', () => {
       i18n,
       codeSystemFactories: new Map([
         ['http://example.org/v2', { file, store: {}, system: () => 'http://example.org/v2', version: () => '1.0' }],
-        ['http://example.org/listed', factory('http://example.org/listed', '2', new Listed([{ code: 'L1', display: 'Listed one' }, { code: 'L2', display: 'Listed two', inactive: true }]))],
-        ['http://example.org/tree', factory('http://example.org/tree', '', new Tree([{ code: 'T', display: 'Top' }, { code: 'T1', display: 'Under', parent: 'T' }]))],
+        ['http://example.org/listed', factory('http://example.org/listed', '2', new WithMap([{ code: 'L1', display: 'Listed one' }, { code: 'L2', display: 'Listed two', inactive: true }]))],
+        // (T2: a code its provider can't describe is listed all the same)
+        ['http://example.org/tree', factory('http://example.org/tree', '', new Tree([{ code: 'T', display: 'Top' }, { code: 'T1', display: 'Under', parent: 'T', short: 'XA12' }, { code: 'T2' }]))],
         // one that lists nothing isn't in the view; nor one that can't be asked
         ['http://example.org/none', factory('http://example.org/none', '1', new Listed([]))],
         ['http://example.org/virtual', { system: () => 'http://example.org/virtual', version: () => '1', name: () => 'v', build: async () => { throw new Error('not held here'); } }]
@@ -107,12 +135,12 @@ describe('mappings: the view of the tx server\'s content', () => {
     expect(view.state.ready).toBe(false);
     await view.update();
     expect(view.state.problems).toEqual([]);
-    expect([view.state.ready, view.state.built, view.state.dropped]).toEqual([true, 5, 0]);
+    expect([view.state.ready, view.state.built, view.state.dropped]).toEqual([true, 6, 0]);
     const store = new CodeSystemStore(view.db);
     const maps = new ConceptMapStore(view.db);
     const lines = await store.lines();
     expect(lines.map(l => [l.uri, l.current_version, Number(l.concept_count)]).sort()).toEqual([
-      ['http://example.org/listed', '2', 2], ['http://example.org/res', '1.0.0', 3], ['http://example.org/tree', '', 2], ['http://example.org/v2', '1.0', expect.any(Number)]]);
+      ['http://example.org/listed', '2', 2], ['http://example.org/res', '1.0.0', 3], ['http://example.org/tree', '', 3], ['http://example.org/v2', '1.0', expect.any(Number)]]);
     const id = (uri) => lines.find(l => l.uri === uri).line_id;
     // searched like any other: by code, and by display
     expect((await store.search(id('http://example.org/res'), 'R1')).map(r => r.code)).toEqual(['R1', 'R1a']);
@@ -120,19 +148,83 @@ describe('mappings: the view of the tx server\'s content', () => {
     // the listed provider's facts, and the walked hierarchy
     expect((await store.codeDetail(id('http://example.org/listed'), 'L2', null)).facts.inactive).toBe(1);
     expect((await store.codeDetail(id('http://example.org/tree'), 'T1', null)).parents.map(p => p.code)).toEqual(['T']);
+    // a listed provider's properties, with what it declares of them; and the other form of a code it is found by:
+    // in the search of every code system, and in its own code system's
+    const t1 = await store.codeDetail(id('http://example.org/tree'), 'T1', null);
+    expect(t1.properties.map(x => [x.property, x.value_type, x.value, x.property_display])).toEqual([['shortCode', 'code', 'XA12', 'The short code']]);
+    expect((await store.searchAll('xa12')).map(r => [r.uri, r.code, r.matched])).toEqual([['http://example.org/tree', 'T1', 'XA12']]);
+    expect((await store.searchAll('XA')).map(r => r.code)).toEqual(['T1']);
+    expect((await store.search(id('http://example.org/tree'), 'XA1')).map(r => [r.code, r.matched])).toEqual([['T1', 'XA12']]);
+    // its designations, as the provider gives them (but for the display): shown, and found by
+    expect(t1.designations.map(d => [d.language, d.use_system, d.use_code, d.value])).toEqual([['fr', 'http://example.org/use', 'synonym', 'Dessous autrement']]);
+    expect((await store.searchAll('autrement')).map(r => [r.code, r.matched])).toEqual([['T1', 'Dessous autrement']]);
+    expect((await store.search(id('http://example.org/tree'), 'autrement')).map(r => r.code)).toEqual(['T1']);
+    // (kept to the code system searched)
+    expect(await store.search(id('http://example.org/res'), 'XA12')).toEqual([]);
     // the resource's map (its sides scoped to the code systems here) and the maps the file defines
     const all = await maps.maps();
     expect(all.map(m => [m.url, m.defined_by_uri]).sort()).toEqual([
-      ['http://example.org/cm', null], ['http://example.org/cm/other', 'http://example.org/v2'], ['http://example.org/v2?fhir_cm=A', 'http://example.org/v2']]);
+      ['http://example.org/cm', null], ['http://example.org/cm/other', 'http://example.org/v2'], ['http://example.org/listed?fhir_cm=next', null],
+      ['http://example.org/v2?fhir_cm=A', 'http://example.org/v2']]);
+    // (the map a provider gives for the index: between its own codes, in the version listed)
+    const own = await maps.codeMappings(id('http://example.org/listed'), 'L1', {});
+    expect(own.asSource.elements.map(e => [e.map_url, e.code, e.targets.map(t => t.code)])).toEqual([['http://example.org/listed?fhir_cm=next', 'L1', ['L2']]]);
     const used = await maps.codeMappings(id('http://example.org/listed'), 'L1', {});
     expect(used.asTarget.elements.map(e => [e.map_url, e.code])).toEqual([['http://example.org/cm', 'R1']]);
+  });
+
+  test('a search of every code system at once: codes first, then the words of displays, each with its code system and version', async () => {
+    const store = new CodeSystemStore(view.db);
+    const found = async (text) => (await store.searchAll(text)).map(r => [r.uri, r.code, r.display, r.version]);
+    // a code, and the codes that start with it, wherever they are
+    expect(await found('R1')).toEqual([['http://example.org/res', 'R1', 'Resource one', '1.0.0'], ['http://example.org/res', 'R1a', 'Resource one a', '1.0.0']]);
+    // words of a display, whole or (the last) started, whatever their case; across code systems, the shortest display first
+    expect(await found('ONE')).toEqual([['http://example.org/listed', 'L1', 'Listed one', '2'], ['http://example.org/res', 'R1', 'Resource one', '1.0.0'],
+      ['http://example.org/res', 'R1a', 'Resource one a', '1.0.0']]);
+    expect(await found('one res')).toEqual([['http://example.org/res', 'R1', 'Resource one', '1.0.0'], ['http://example.org/res', 'R1a', 'Resource one a', '1.0.0']]);
+    expect(await found('Listed tw')).toEqual([['http://example.org/listed', 'L2', 'Listed two', '2']]);
+    // not part of a word; and nothing in the text is the index's query syntax
+    expect(await found('isted')).toEqual([]);
+    // another designation than the display: found too (after the displays), and which it was; accents don't matter
+    expect((await store.searchAll('zweite')).map(r => [r.code, r.display, r.matched])).toEqual([['R2', 'Resource two', 'Zweite Ressource']]);
+    // (the designation that is the display is the display's match: once, not twice)
+    expect((await store.searchAll('resource two')).map(r => [r.code, r.matched || null])).toEqual([['R2', null]]);
+    // whether each is inactive, in its code system's current version: the active ones first,
+    expect((await store.searchAll('listed')).map(r => [r.code, r.inactive])).toEqual([['L1', 0], ['L2', 1]]);
+    // whatever matched better ('Listed two', inactive, is the shorter display), unless the text is the code itself
+    expect((await store.searchAll('two')).map(r => [r.code, r.inactive])).toEqual([['R2', 0], ['L2', 1]]);
+    expect((await store.searchAll('L2')).map(r => [r.code, r.inactive])).toEqual([['L2', 1]]);
+    expect(await found('one" OR res*')).toEqual([]);
+    expect(await found('"')).toEqual([]);
+    expect(await found('')).toEqual([]);
+    expect(CodeSystemStore.textMatch('heart  failure, un')).toBe('"heart" AND "failure" AND "un"*');
+    expect(CodeSystemStore.textMatch('a')).toBeNull();
+    // the table: each match's code system (its name) and version, and a link that chooses it
+    const line = (await store.lines()).find(l => l.uri === 'http://example.org/res');
+    const html = pages.at('/tx/r5/browse').searchAllFragment(await store.searchAll('one res'), { q: 'one res', line: String(line.line_id), code: 'R1a' }, 200);
+    expect(html).toContain('<th>Code</th><th>Display</th><th>Code System</th><th>Version</th>');
+    expect(html).toContain(`<tr data-line="${line.line_id}" data-code="R1a" class="mappings-active">`);
+    expect(html).toContain(`<a class="cs-code-link" data-line="${line.line_id}" data-code="R1" href="/tx/r5/browse/search?q=one%20res&amp;line=${line.line_id}&amp;code=R1">`);
+    expect(html).toContain('<td title="http://example.org/res">http://example.org/res</td><td>1.0.0</td>');
+    // an inactive code is greyed (its row says so); one found by a designation shows it
+    const listed = pages.searchAllFragment(await store.searchAll('listed'), { q: 'listed' }, 200);
+    expect(listed).toContain('data-code="L2" class="mappings-inactive" title="Inactive">');
+    expect(listed).toContain('data-code="L1">');
+    expect(pages.searchAllFragment(await store.searchAll('zweite'), { q: 'zweite' }, 200)).toContain('<td>Resource two<div class="mappings-hint">Zweite Ressource</div></td>');
+    // a SNOMED CT version: the edition's short code and the date, not the URI
+    expect(pages.searchAllFragment([{ line_id: 9, code: '1', display: 'x', uri: 'http://snomed.info/sct', edition: '900000000000207008', title: 'SNOMED CT',
+      version: 'http://snomed.info/sct/900000000000207008/version/20260701' }], { q: 'x' }, 200)).toContain('<span class="mappings-abbr">[intl]</span>/20260701</span></td>');
   });
 
   test('an update builds only what changed, and drops what the provider no longer has', async () => {
     await view.update();
     expect([view.state.built, view.state.dropped, view.state.problems]).toEqual([0, 0, []]);
-    // the resource changes, and the concept map goes
+    // a resource that is different under the same version is as it was: content doesn't change without a version change
     provider.codeSystems = codeSystems([{ ...CS, concept: [...CS.concept, { code: 'R3', display: 'Resource three' }] }]);
+    await view.update();
+    expect([view.state.built, view.state.dropped, view.state.problems]).toEqual([0, 0, []]);
+    // the resource has a new version, and the concept map goes
+    provider.codeSystems = codeSystems([{ ...CS, version: '1.1.0', concept: [...CS.concept, { code: 'R3', display: 'Resource three' }] }]);
     provider.conceptMapProviders = [];
     // and a provider turns up that lists more codes than go to the writer's thread in one message
     const many = Array.from({ length: 12000 }, (x, i) => ({ code: `M${i}`, display: `Many ${i}` }));
@@ -145,8 +237,51 @@ describe('mappings: the view of the tx server\'s content', () => {
     expect(Number(line.concept_count)).toBe(4);
     const big = lines.find(l => l.uri === 'http://example.org/many');
     expect(Number(big.concept_count)).toBe(12000);
+    // the version that went took its designations' index with it: the new one's is found, once
+    expect((await store.searchAll('zweite')).map(r => [r.code, r.matched])).toEqual([['R2', 'Zweite Ressource']]);
     expect((await store.search(big.line_id, 'M11999')).map(r => r.display)).toEqual(['Many 11999']);
     expect((await new ConceptMapStore(view.db).maps()).map(m => m.url)).not.toContain('http://example.org/cm');
+  });
+
+  test('a provider\'s codes are gone through again when its version changes, or what it says besides: not otherwise', async () => {
+    const codes = [{ code: 'K1', display: 'Known one' }];
+    let key = null;
+    let listings = 0;
+    class Counted extends Listed {
+      async indexKey() { return key; }
+      async display(ctx) { listings++; return super.display(ctx); }
+    }
+    let version = '1';
+    provider.codeSystemFactories.set('http://example.org/known', { system: () => 'http://example.org/known', version: () => version, name: () => 'Known', build: async () => new Counted(codes) });
+    const store = new CodeSystemStore(view.db);
+    const count = async () => Number((await store.lines()).find(l => l.uri === 'http://example.org/known').concept_count);
+    await view.update();
+    expect([view.state.built, await count(), listings]).toEqual([1, 1, 1]);
+    // more codes, the same version: as it was, and its codes aren't read
+    codes.push({ code: 'K2', display: 'Known two' });
+    await view.update();
+    expect([view.state.built, await count(), listings]).toEqual([0, 1, 1]);
+    // the provider says its content has changed (HGVS: how many codes it knows)
+    key = '2';
+    await view.update();
+    expect([view.state.built, view.state.dropped, await count()]).toEqual([1, 1, 2]);
+    // and a new version
+    codes.push({ code: 'K3', display: 'Known three' });
+    version = '2';
+    await view.update();
+    expect([view.state.built, view.state.dropped, view.state.problems]).toEqual([1, 1, []]);
+    expect((await store.search((await store.lines()).find(l => l.uri === 'http://example.org/known').line_id, 'K3')).map(r => r.display)).toEqual(['Known three']);
+  });
+
+  test('what the status page says of a failure names files, not the server\'s folders', () => {
+    const { publicText } = require('../../../tx/view/view');
+    expect(publicText("A code system provider can't be read: ENOENT: no such file or directory, stat '/var/lib/fhirsmith/terminology/x.db'"))
+      .toBe("A code system provider can't be read: ENOENT: no such file or directory, stat '\u2026/x.db'");
+    expect(publicText('unable to open C:\\data\\tx\\view.db (14)')).toBe('unable to open \u2026/view.db (14)');
+    expect(publicText('/data/tx-view/view.db is locked')).toBe('\u2026/view.db is locked');
+    // (URLs and what isn't a path are as they were)
+    expect(publicText('http://example.org/cs/x|1.0: A concept has no code / display')).toBe('http://example.org/cs/x|1.0: A concept has no code / display');
+    expect(publicText('Value sets: /ValueSet is not a URL')).toBe('Value sets: /ValueSet is not a URL');
   });
 
   test('the pages, under the endpoint: building until the first update, then the content, with nothing to upload or propose', async () => {
@@ -157,12 +292,13 @@ describe('mappings: the view of the tx server\'s content', () => {
     const get = (url) => new Promise((resolve, reject) => {
       const res = { locals: {}, statusCode: 200, req: { url }, status(c) { this.statusCode = c; return this; }, type() { return this; },
         send(body) { resolve({ status: this.statusCode, body }); }, setHeader() {}, getHeader() {} };
-      b.router.handle({ method: 'GET', url, headers: {}, query: {} }, res, (e) => (e ? reject(e) : resolve({ status: 0, body: '' })));
+      b.router.handle({ method: 'GET', url, headers: {}, query: Object.fromEntries(new URL(url, 'http://localhost').searchParams) }, res, (e) => (e ? reject(e) : resolve({ status: 0, body: '' })));
     });
     try {
       const building = await get('/');
       expect(building.status).toBe(503);
-      expect(building.body).toContain('Building view');
+      expect(building.body).toContain('<b>Indexing terminology content for use.</b>');
+      expect(building.body).toContain('Indexing Terminology Content for Use </h2>');
       expect(building.body).toContain('Indexing http://example.org/res|1.0.0 (1 of 4)');
       expect(building.body).toContain('http-equiv="refresh"');
       await real.update();
@@ -182,6 +318,26 @@ describe('mappings: the view of the tx server\'s content', () => {
       expect(browse.body).toContain(`data-line="${line.line_id}" data-base="/tx/r5/browse"`);
       expect(browse.body).toContain('Resource one');
       expect(browse.body).not.toContain('Propose');
+      // the hierarchy is under the details, as the maps are: not a tab
+      expect(browse.body).not.toContain('data-tab="relationships"');
+      expect(browse.body).toContain('<h4 class="mappings-maps-title">Parents <span class="mappings-count">0</span></h4><p class="mappings-hint">None.</p>' +
+        '<h4 class="mappings-maps-title">Children <span class="mappings-count">1</span></h4><ul class="mappings-rel-list"><li>');
+      expect(browse.body.indexOf('>Children <')).toBeLessThan(browse.body.indexOf('Maps from this code'));
+      // its search says what it searches, beside a link to the search of every code system
+      expect(browse.body).toContain('<div class="mappings-search-head"><b>Search Code System</b> <a href="/tx/r5/browse/search">Search All</a></div>');
+      // (a code with neither has neither section)
+      expect((await get(`/cs/${line.line_id}?code=R2`)).body).not.toContain('>Parents <');
+      // the search of every code system: in the menu; its matches, and the code chosen, whose code system the match gives
+      expect(home.body).toContain('<a href="/tx/r5/browse/search" style="color: gold">Search</a>');
+      const search = await get(`/search?q=resource&line=${line.line_id}&code=R2`);
+      expect(search.body).toContain('<div class="mappings-browser mappings-browser-all" data-mode="all" data-base="/tx/r5/browse">');
+      expect(search.body).toContain(`<tr data-line="${line.line_id}" data-code="R2" class="mappings-active">`);
+      expect(search.body).toContain('Resource two');
+      expect(search.body).toContain('Search All Code Systems </h2>');
+      expect(search.body).toContain('<div class="mappings-search-head"><b>Search All Code Systems</b> <a href="/tx/r5/browse">Code System List</a></div>');
+      const results = await get('/search/results?q=resource');
+      expect(results.body.startsWith('<table')).toBe(true);
+      expect((await get('/search?q=resource&line=999&code=R2')).body).toContain('No such code system');
       const maps = await get('/maps');
       expect(maps.body).toContain('http://example.org/v2?fhir_cm=A');
       expect(maps.body).not.toContain('"/mappings');
@@ -191,6 +347,20 @@ describe('mappings: the view of the tx server\'s content', () => {
     } finally {
       b.view = real;
       await b.shutdown();
+    }
+  });
+
+  test("the endpoints' own pages have Browse in their menu, when there is a view", () => {
+    const txHtml = require('../../../tx/tx-html');
+    txHtml.loadTemplate();
+    const page = () => txHtml.TxHtmlRenderer.prototype.renderPage.call({}, 'Title', '<p>content</p>', { path: '/tx/r4', fhirVersion: '4.0' }, NaN);
+    try {
+      expect(page()).not.toContain('>Browse</a>');
+      txHtml.setBrowsePath('/tx/r5/browse');
+      expect(page()).toContain('<a href="/tx/r5/browse" style="color: gold">Browse</a>');
+      expect(page()).not.toContain('[%browse-link%]');
+    } finally {
+      txHtml.setBrowsePath(null);
     }
   });
 
@@ -220,11 +390,324 @@ describe('mappings: the view of the tx server\'s content', () => {
     }
   });
 
+  test('a code with many children: the first 20 listed, the rest folded away, and how many there are when the store gave only some', () => {
+    const children = Array.from({ length: 500 }, (x, i) => ({ code: `C${i}`, display: `Child ${i}` }));
+    const d = { line: { line_id: 1, current_version_id: 1 }, code: { code: 'P', display: 'Parent' }, version: { version_id: 1, version: '1', is_a: 1 },
+      facts: { display: 'Parent' }, parents: [], children, childCount: 30123, properties: [], designations: [], versions: [], descendantCount: 40000, ancestorCount: 0 };
+    const html = pages.detailFragment(d, { relationshipsBelow: true });
+    expect(html).toContain('Children <span class="mappings-count">30,123</span>');
+    expect(html.split('<details class="mappings-rel-more"><summary>480 more</summary>')[0].split('class="cs-code-link"').length - 1).toBe(20);
+    expect(html.split('class="cs-code-link"').length - 1).toBe(500);
+    expect(html).toContain('The first 500 of 30,123, in code order: use Descendants, above, to search them all.');
+    // a short list isn't folded
+    expect(pages.detailFragment({ ...d, children: children.slice(0, 20), childCount: 20 }, { relationshipsBelow: true })).not.toContain('<details');
+  });
+
   test('the status page says what could not be brought in', () => {
     const html = pages.viewStatusPage({ ready: true, failed: null, step: 'Up to date', detail: '', done: 2, total: 2, built: 1, dropped: 0,
       finished: new Date('2026-12-30T01:02:03Z'), problems: ['http://example.org/x|1: A concept has no <code>'] }, '/tx/r5');
     expect(html).toContain('last brought up to date at 2026-12-30 01:02:03 (1 built, 0 dropped)');
     expect(html).toContain('<li>http://example.org/x|1: A concept has no &lt;code&gt;</li>');
+  });
+});
+
+describe('the view: value sets', () => {
+  const vs = (id, extra) => ({ sourcePackage: 'example.pkg#1.0.0', jsonObj: { resourceType: 'ValueSet', id: `ex-${id}`, url: `http://example.org/vs/${id}`, version: '1.0.0', name: `VS${id}`, title: `Value set ${id}`, status: 'active', ...extra } });
+  const include = (...list) => ({ compose: { include: list } });
+  // leaf names the code system; middle includes leaf; top includes middle (by a versioned canonical) and one that isn't here; loop and back include each other
+  const SETS = () => [
+    vs('leaf', include({ system: 'http://example.org/res', concept: [{ code: 'R1' }] })),
+    vs('middle', include({ valueSet: ['http://example.org/vs/leaf'] }, { system: 'http://example.org/other' })),
+    vs('top', { title: 'The 100% top_set', ...include({ valueSet: ['http://example.org/vs/middle|1.0.0', 'http://example.org/vs/elsewhere'] }) }),
+    vs('loop', include({ valueSet: ['http://example.org/vs/back'] })),
+    vs('back', include({ valueSet: ['http://example.org/vs/loop'] })),
+    vs('expanded', { expansion: { contains: [{ system: 'http://example.org/res', code: 'R1', contains: [{ system: 'http://example.org/deep', code: 'D' }] }] } }),
+    { jsonObj: { resourceType: 'ValueSet', name: 'NoUrl' } }
+  ];
+  const SCOPED = { ...CM, url: 'http://example.org/scoped', sourceScopeCanonical: 'http://example.org/vs/leaf|1.0.0', targetScopeCanonical: 'http://example.org/vs/nowhere' };
+  let dir;
+  let b;
+  let provider;
+  let sets;
+  let signature = 'a';
+  let hits = 0;
+
+  const get = (url) => new Promise((resolve, reject) => {
+    const res = { locals: {}, statusCode: 200, req: { url }, status(c) { this.statusCode = c; return this; }, type() { return this; },
+      send(body) { resolve({ status: this.statusCode, body }); }, setHeader() {}, getHeader() {} };
+    b.router.handle({ method: 'GET', url, headers: {}, query: Object.fromEntries(new URL(url, 'http://localhost').searchParams) }, res, (e) => (e ? reject(e) : resolve({ status: 0, body: '' })));
+  });
+
+  beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'view-vs-'));
+    sets = SETS();
+    provider = {
+      i18n, codeSystemFactories: new Map(), codeSystems: codeSystems([CS]),
+      conceptMapProviders: [{ searchConceptMaps: async () => [{ jsonObj: SCOPED }] }],
+      valueSetProviders: [
+        { scanSignature: async () => signature, scanAllValueSets: async (fn) => { for (const v of sets) { await fn(v); } } },
+        // (a URL the first provider has: the first one's is the one held)
+        { scanAllValueSets: async (fn) => fn(vs('leaf', { title: 'Another leaf' })) }
+      ]
+    };
+    b = new TxContentBrowser(log, () => hits++);
+    await b.start({ endpoint: '/tx/r5', file: path.join(dir, 'view.db') }, () => provider);
+    // (the page that says the content is being indexed isn't a hit)
+    expect((await get('/vs')).status).toBe(503);
+    expect(hits).toBe(0);
+    await b.view.update();
+    await get('/vs');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(hits).toBe(1);
+  });
+
+  afterAll(async () => {
+    await b.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const urls = (result) => result.rows.map(r => r.url.substring('http://example.org/vs/'.length));
+
+  test('indexed with the code systems they name and the closure of what they include', async () => {
+    expect(b.view.state.problems).toEqual([]);
+    const store = b.valueSets;
+    expect(await store.count()).toBe(6);
+    const all = await store.list();
+    expect(all.total).toBe(6);
+    expect(all.rows.find(r => r.url.endsWith('/leaf'))).toMatchObject({ title: 'Value set leaf', res_id: 'ex-leaf', version: '1.0.0', source: 'example.pkg#1.0.0', systems: ['http://example.org/res'], used_by: 2 });
+    expect(all.rows.find(r => r.url.endsWith('/expanded')).systems).toEqual(['http://example.org/deep', 'http://example.org/res']);
+    // by code system: those that name it, and those that include one that does, at any depth
+    expect(urls(await store.list({ system: 'http://example.org/res' })).sort()).toEqual(['expanded', 'leaf', 'middle', 'top']);
+    expect(urls(await store.list({ system: 'http://example.org/other' })).sort()).toEqual(['middle', 'top']);
+    // by value set, both ways; a cycle ends where it began
+    const id = async (name) => (await store.byUrl([`http://example.org/vs/${name}`])).get(`http://example.org/vs/${name}`).vs_id;
+    expect(urls(await store.list({ uses: await id('leaf') })).sort()).toEqual(['middle', 'top']);
+    expect(urls(await store.list({ usedBy: await id('top') })).sort()).toEqual(['leaf', 'middle']);
+    expect(urls(await store.list({ uses: await id('loop') }))).toEqual(['back']);
+    // words of the title, name or URL, any case; LIKE's own characters are taken as they are
+    expect(urls(await store.list({ q: 'SET top' }))).toEqual(['top']);
+    expect(urls(await store.list({ q: '100%' }))).toEqual(['top']);
+    expect(urls(await store.list({ q: 'top_set' }))).toEqual(['top']);
+    expect(urls(await store.list({ q: '%' }))).toEqual(['top']);
+    expect((await store.list({ limit: 2, offset: 4 })).rows.length).toBe(2);
+    const top = await store.detail(await id('top'));
+    expect(top.systems).toEqual([{ uri: 'http://example.org/other', direct: false }, { uri: 'http://example.org/res', direct: false }]);
+    expect(top.imports.map(i => [i.url, !!i.held])).toEqual([['http://example.org/vs/elsewhere', false], ['http://example.org/vs/middle', true]]);
+    expect([top.uses, top.used_by]).toEqual([2, 0]);
+    expect((await store.detail(await id('leaf'))).maps.map(m => [m.url, m.side])).toEqual([['http://example.org/scoped', 'source']]);
+    expect([...await store.systemCounts()].sort()).toEqual([['http://example.org/deep', 1], ['http://example.org/other', 2], ['http://example.org/res', 4]]);
+  });
+
+  test('the pages: the list and its filters, a value set, and the links to them from code systems and concept maps', async () => {
+    const store = b.valueSets;
+    const id = async (name) => (await store.byUrl([`http://example.org/vs/${name}`])).get(`http://example.org/vs/${name}`).vs_id;
+    const line = (await b.store.lines()).find(l => l.uri === 'http://example.org/res');
+    const home = await get('/');
+    expect(home.body).toContain('<a href="/tx/r5/browse/vs" style="color: gold">Value Sets</a>');
+    expect(home.body).toContain('<a href="/tx/r5/browse/vs?system=http%3A%2F%2Fexample.org%2Fres">4</a>');
+    expect((await get(`/cs/${line.line_id}`)).body).toContain('<a href="/tx/r5/browse/vs?system=http%3A%2F%2Fexample.org%2Fres" title="Value sets that name this code system, or include a value set that does">4 value sets</a>');
+    const list = await get('/vs');
+    expect(list.status).toBe(200);
+    expect(list.body).toContain('6 value sets');
+    expect(list.body).toContain(`<a href="/tx/r5/browse/vs/${await id('leaf')}" title="http://example.org/vs/leaf">Value set leaf</a>`);
+    // the code system it names, to its page here; how many depend on it, to them; and the endpoint's page for it
+    expect(list.body).toContain(`<a href="/tx/r5/browse/cs/${line.line_id}" title="http://example.org/res">`);
+    expect(list.body).toContain(`<a href="/tx/r5/browse/vs?uses=${await id('leaf')}">2</a>`);
+    expect(list.body).toContain('<a href="/tx/r5/ValueSet/ex-leaf">Operations</a>');
+    expect(list.body).toContain('The 100% top_set');
+    const bySystem = await get('/vs?system=http%3A%2F%2Fexample.org%2Fother&q=value');
+    expect(bySystem.body).toContain('1 value set<');
+    expect(bySystem.body).toContain('<input type="hidden" name="system" value="http://example.org/other">');
+    expect(bySystem.body).toContain('Value set middle');
+    expect(bySystem.body).not.toContain('Value set leaf');
+    const uses = await get(`/vs?uses=${await id('leaf')}`);
+    expect(uses.body).toContain(`The value sets that depend on <a href="/tx/r5/browse/vs/${await id('leaf')}">Value set leaf</a>`);
+    expect(uses.body).toContain('2 value sets');
+    expect((await get('/vs?uses=99999')).status).toBe(404);
+    expect((await get('/vs?uses=x')).status).toBe(404);
+    expect((await get('/vs?q=%3Cscript%3E')).body).not.toContain('<script>');
+    const page = await get(`/vs/${await id('top')}`);
+    expect(page.body).toContain('The 100% top_set </h2>');
+    expect(page.body).toContain('<a class="btn btn-primary btn-sm" href="/tx/r5/ValueSet/ex-top">Definition, expansion and operations</a>');
+    expect(page.body).toContain(`<li><a href="/tx/r5/browse/vs/${await id('middle')}">Value set middle</a>`);
+    expect(page.body).toContain('<span class="mappings-hint">not on this server</span>');
+    expect(page.body).toContain(`<a href="/tx/r5/browse/vs?usedby=${await id('top')}">All 2 value sets it depends on</a>`);
+    expect(page.body).toContain('through a value set it includes');
+    expect((await get('/vs/99999')).status).toBe(404);
+    expect((await get('/vs/abc')).status).toBe(404);
+    // a concept map's scopes: to the value set, where it is here; and back, from the value set
+    const map = (await b.maps.maps()).find(m => m.url === 'http://example.org/scoped');
+    const mapPage = await get(`/maps/${map.map_id}`);
+    expect(mapPage.body).toContain(`Source value set: <a href="/tx/r5/browse/vs/${await id('leaf')}">Value set leaf</a>`);
+    expect(mapPage.body).toContain('Target value set: <code>http://example.org/vs/nowhere</code> <span class="mappings-hint">not on this server</span>');
+    expect((await get(`/vs/${await id('leaf')}`)).body).toContain(`<a href="/tx/r5/browse/maps/${map.map_id}" title="http://example.org/scoped">`);
+  });
+
+  test('the well known beginnings of value set URLs are contracted', () => {
+    const shown = (url) => pages.contractedUrl(url).replace(/<[^>]*>/g, '');
+    expect(shown('http://terminology.hl7.org/ValueSet/v3-ActCode')).toBe('[THO]/v3-ActCode');
+    expect(shown('http://cts.nlm.nih.gov/fhir/ValueSet/2.16.840.1.113883.3.464.1003.101.12.1001')).toBe('[VSAC]/2.16.840.1.113883.3.464.1003.101.12.1001');
+    expect(shown('http://hl7.org/fhir/ValueSet/administrative-gender')).toBe('[FHIR]/administrative-gender');
+    expect(shown('http://dicom.nema.org/medical/dicom/current/output/chtml/part16/sect_CID_29.html')).toBe('[DICOM]/sect_CID_29.html');
+    expect(shown('http://phinvads.cdc.gov/fhir/ValueSet/2.16.840.1.114222.4.11.1066')).toBe('[CDC]/2.16.840.1.114222.4.11.1066');
+    expect(shown('http://hl7.org/fhir/uv/ips/ValueSet/allergies-intolerances-uv-ips')).toBe('[IPS]/allergies-intolerances-uv-ips');
+    // (a beginning only stands for whole path segments)
+    expect(shown('http://hl7.org/fhir/ValueSets/x')).toBe('[FHIR]/ValueSets/x');
+  });
+
+  test('a view built before there were value sets gets their tables, and keeps what it has', async () => {
+    const { MappingsSqliteDatabase } = require('../../../tx/view/db-sqlite');
+    const { migrate } = require('../../../tx/view/schema-sqlite');
+    const db = new MappingsSqliteDatabase(path.join(dir, 'old', 'view.db'));
+    await db.open();
+    try {
+      expect(await migrate(db)).toBe(true);
+      await db.write(async (q) => {
+        for (const table of ['code_text_vocab', 'designation_text_vocab', 'vs_closure', 'vs_import', 'vs_system', 'value_set']) {
+          await q.run(`DROP TABLE ${table}`);
+        }
+        await q.run('UPDATE schema_info SET version = 4');
+        await q.run("INSERT INTO cs_line (uri, created) VALUES ('http://example.org/kept', '2026-12-31')");
+      });
+      expect(await migrate(db)).toBe(false);
+      expect(await new (require('../../../tx/view/vs-store').ValueSetStore)(db).count()).toBe(0);
+      expect(await db.read(q => q.all('SELECT term FROM code_text_vocab'))).toEqual([]);
+      expect((await db.read(q => q.all('SELECT uri FROM cs_line'))).map(r => r.uri)).toEqual(['http://example.org/kept']);
+      expect(await migrate(db)).toBe(false);
+      // (any older one is made again)
+      await db.write(q => q.run('UPDATE schema_info SET version = 3'));
+      expect(await migrate(db)).toBe(true);
+      expect(await db.read(q => q.all('SELECT uri FROM cs_line'))).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  test('the closure of the imports stops at its limit, and says it is not all there', async () => {
+    const { MappingsSqliteDatabase } = require('../../../tx/view/db-sqlite');
+    const { migrate } = require('../../../tx/view/schema-sqlite');
+    const { ValueSetStore } = require('../../../tx/view/vs-store');
+    const { extractValueSet } = require('../../../tx/view/vs-content');
+    const db = new MappingsSqliteDatabase(path.join(dir, 'chain', 'view.db'));
+    await db.open();
+    try {
+      await migrate(db);
+      // a chain of 30, each including the next: 435 rows
+      const rows = Array.from({ length: 30 }, (x, i) => ({ ...extractValueSet(vs(`c${i}`, include({ valueSet: [`http://example.org/vs/c${i + 1}`] }))), key: 'k' }));
+      const all = new ValueSetStore(db);
+      await all.save(rows);
+      expect(await all.buildClosure()).toEqual({ rows: 435, complete: true });
+      expect(await new ValueSetStore(db, { maxClosure: 100 }).buildClosure()).toEqual({ rows: 101, complete: false });
+      // and a value set names only so many code systems and value sets
+      const wide = extractValueSet(vs('wide', include(...Array.from({ length: 3000 }, (x, i) => ({ system: `http://example.org/s${i}`, valueSet: [`http://example.org/vs/w${i}`] })))));
+      expect([wide.systems.length, wide.imports.length]).toEqual([1000, 1000]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  test('a full text search whose words are too common to put in order takes the first matches; a page\'s query that takes too long is stopped', async () => {
+    const { CodeSystemStore: Store } = require('../../../tx/view/cs-store');
+    const { MappingsSqliteDatabase } = require('../../../tx/view/db-sqlite');
+    const { migrate } = require('../../../tx/view/schema-sqlite');
+    const file = path.join(dir, 'common', 'view.db');
+    const db = new MappingsSqliteDatabase(file);
+    await db.open();
+    let pages;
+    try {
+      await migrate(db);
+      // 'of' in 60,000 displays, 'résumé' in one of them, 'office' and 'offal' in one each
+      await db.write(async (q) => {
+        await q.run("INSERT INTO cs_line (line_id, uri, created) VALUES (1, 'http://example.org/common', '2027-01-01')");
+        await q.insertMany('code', ['line_id', 'code', 'display'], Array.from({ length: 60000 }, (x, i) => [1, `c${i}`, i === 7 ? 'Résumé of things' : `Part ${i} of things`]));
+        await q.insertMany('code', ['line_id', 'code', 'display'], [[1, 'x1', 'Office'], [1, 'x2', 'Offal']]);
+      });
+      await db.read(async (q) => {
+        expect(await Store.rankOrder(q, 'code_text', 'of')).toBe('');
+        expect(await Store.rankOrder(q, 'code_text', 'part of')).toBe('');
+        // (the rarest word says how many there can be; case and accents as the index has them)
+        expect(await Store.rankOrder(q, 'code_text', 'of RESUME')).toBe(' ORDER BY rank');
+        expect(await Store.rankOrder(q, 'code_text', 'offi')).toBe(' ORDER BY rank');
+        expect(await Store.rankOrder(q, 'code_text', 'nothing')).toBe(' ORDER BY rank');
+        // (the last word may start a word: 'th' starts 'things')
+        expect(await Store.rankOrder(q, 'code_text', 'of th')).toBe('');
+      });
+      // the pages' connections: a query may take only so long, and the next one is answered
+      pages = new MappingsSqliteDatabase(file, { reader: true, queryTimeout: 50 });
+      await pages.open();
+      const slow = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000000) SELECT COUNT(*) AS c FROM n';
+      // (more of them than there are connections: each one's place is taken at once)
+      for (let i = 0; i < 5; i++) {
+        await expect(pages.read(q => q.get(slow))).rejects.toMatchObject({ timeout: true });
+      }
+      expect((await pages.read(q => q.get('SELECT COUNT(*) AS c FROM code'))).c).toBe(60002);
+    } finally {
+      if (pages) {
+        await pages.close();
+      }
+      await db.close();
+    }
+  });
+
+  test('more requests at once than the pages take are told to come back', async () => {
+    const { MAX_IN_FLIGHT } = require('../../../tx/view/browser');
+    const was = b.inFlight;
+    b.inFlight = MAX_IN_FLIGHT;
+    try {
+      const busy = await get('/vs');
+      expect(busy.status).toBe(503);
+      expect(busy.body).toContain('The terminology browser is busy');
+    } finally {
+      b.inFlight = was;
+    }
+    expect((await get('/vs')).status).toBe(200);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(b.inFlight).toBe(0);
+  });
+
+  test('when the thread that writes stops, an update fails rather than waits, and closing does not wait either', async () => {
+    const view = new TxView({ file: path.join(dir, 'dead', 'view.db'), provider: () => provider, log, watchMs: 0 });
+    await view.start();
+    await view.update();
+    expect(view.state.ready).toBe(true);
+    await view.worker.terminate();
+    await new Promise(resolve => setImmediate(resolve));
+    await expect(view.ask({ op: 'inventory' })).rejects.toThrow('The thread that builds the view stopped');
+    await expect(view.update()).rejects.toThrow('The thread that builds the view stopped');
+    await view.tick();
+    expect(view.state.failed).toContain('The thread that builds the view stopped');
+    await view.close();
+    // and a view closed while it is being built doesn't wait for the build
+    const busy = new TxView({ file: path.join(dir, 'closing', 'view.db'), provider: () => provider, log, watchMs: 0 });
+    await busy.start();
+    const update = busy.update().catch(e => e);
+    await busy.close();
+    await update;
+    expect(busy.worker).toBe(null);
+  });
+
+  test('when the value sets change and the code systems have not, only the value sets are gone through', async () => {
+    const view = b.view;
+    const store = b.valueSets;
+    // leaf takes another code system, top goes, and a new one includes leaf
+    sets = SETS().filter(v => !String(v.jsonObj.url).endsWith('/top'));
+    sets[0] = vs('leaf', include({ system: 'http://example.org/new' }));
+    sets.push(vs('fresh', include({ valueSet: ['http://example.org/vs/leaf'] })));
+    await view.tick();
+    expect(await store.count()).toBe(6); // (the providers say nothing has changed)
+    signature = 'b';
+    await view.tick();
+    expect([view.state.built, view.state.dropped, view.state.problems, view.state.step]).toEqual([2, 1, [], 'Up to date']);
+    expect(urls(await store.list({ system: 'http://example.org/new' })).sort()).toEqual(['fresh', 'leaf', 'middle']);
+    expect(urls(await store.list({ system: 'http://example.org/res' }))).toEqual(['expanded']);
+    // (the counts the code system list shows are worked out again)
+    expect((await b.valueSetCounts()).get('http://example.org/new')).toBe(3);
+    // a provider that can't be read: it is said, and nothing is taken out
+    provider.valueSetProviders[0].scanAllValueSets = async () => { throw new Error('database is closed'); };
+    signature = 'c';
+    await view.tick();
+    expect(view.state.problems).toEqual(["Value sets: a provider's can't be read: database is closed"]);
+    expect(await store.count()).toBe(6);
   });
 });
 

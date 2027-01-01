@@ -93,6 +93,29 @@ class UcumCodeSystemProvider extends BaseCSServices {
     return 0; // No limitation
   }
 
+  /**
+   * For an index of the content: UCUM is a grammar, so its codes can't all be listed. What can
+   * be: the common units, if this provider has them, and the units UCUM itself defines (its
+   * base units and defined units: the atoms the grammar builds on)
+   */
+  async indexIterator() {
+    const codes = new Set();
+    for (const unit of this.commonUnits ? this.commonUnits.units : []) {
+      codes.add(unit.code);
+    }
+    for (const unit of [...this.ucumService.getBaseUnits(), ...this.ucumService.getDefinedUnits()]) {
+      codes.add(unit.code);
+    }
+    return { listed: [...codes], at: 0 };
+  }
+
+  async nextContext(iteratorContext) {
+    if (iteratorContext && iteratorContext.listed) {
+      return iteratorContext.at < iteratorContext.listed.length ? new UcumContext(iteratorContext.listed[iteratorContext.at++]) : null;
+    }
+    return super.nextContext(iteratorContext);
+  }
+
   specialEnumeration() {
     // Return URL of common units if available
     return this.commonUnits ? this.commonUnits.url || null : null;

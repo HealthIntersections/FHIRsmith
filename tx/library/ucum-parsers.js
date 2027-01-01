@@ -128,7 +128,10 @@ class Lexer {
       (ch >= 'A' && ch <= 'Z') ||
       ch === '[' || ch === ']' || ch === '%' || ch === '*' ||
       ch === '^' || ch === "'" || ch === '"' || ch === '_' ||
-      (inBrackets && ch === '.');
+      // what is in square brackets is a unit's name, whatever is in it: [m/s2/Hz^(1/2)] is one
+      // unit, not an expression (any printable ASCII character; the brackets themselves are
+      // _checkBrackets')
+      (inBrackets && ch > ' ' && ch <= '~');
   }
 
   _checkAnnotation(ch) {

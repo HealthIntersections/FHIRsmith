@@ -1,9 +1,41 @@
 # The view of a tx endpoint's content
 
 `modules.tx.view` gives a tx endpoint a browser for what it has loaded: its code systems, searched
-by code or display, each code with its details and the mappings that use it, and its concept maps.
+by code or display, each code with its details and the mappings that use it, its value sets and
+what they depend on, and its concept maps.
 It is at `<endpoint>/browse` (`/tx/r5/browse`), open to anyone, as the endpoint's content is.
 Nothing is uploaded to it and nothing in it can be changed.
+
+`<endpoint>/browse/search` (Search, in the menu) searches every code system at once: the codes
+that are the text or start with it, then the codes whose display has its words (whole words, the
+last one possibly just started; case and accents don't matter), best match first, then the codes
+with another designation, or another form of the code, that has them (the table says which). The matches are a
+table (code, display, code system, version), since each says which code system it is in; a
+SNOMED CT version is shown as its edition's short code and date, and an inactive code is greyed.
+It uses full text indexes of the displays and the other designations (`code_text` and
+`designation_text` in `schema-sqlite.js`), so it is only in this SQLite view, not the mappings
+module's MySQL database.
+
+The search within one code system finds codes by their other designations and forms too, after
+its matches on the code and the display.
+
+A code's parents and children are listed under its details here, before the maps from and to it
+(in the mappings module's pages they are a tab).
+
+`<endpoint>/browse/vs` (Value Sets, in the menu) lists the value sets, a page at a time, filtered
+by the server (there are too many for the page to do it): `q`, words of the name, title or URL;
+`system=<code system URL>`, the value sets that depend on a code system (they name it, or include
+a value set that does, at any depth); `uses=<value set>`, the value sets that depend on a value
+set (the same closure); `usedby=<value set>`, the value sets it depends on. The code system list
+and a code system's page say how many value sets depend on it, and link to them. A value set's
+page (`<endpoint>/browse/vs/<n>`) has the code systems it takes codes from, the value sets it
+includes, how many depend on it, the concept maps it is the source or target scope of, and a
+link to the endpoint's own page for it (`<endpoint>/ValueSet/<id>`: its definition, expansion
+and operations). A concept map's page links to the value sets of its scopes.
+
+The view holds one row a value set URL: the version the server gives when asked for the URL
+alone, from the first provider that has it. It holds what a value set is known by and what its
+compose names (an expansion's code systems, when there is no compose), not its codes.
 
 ```jsonc
 "tx": {
@@ -22,17 +54,37 @@ thread (`view.js`, `view-worker.js`) from the endpoint's content, in this order:
 - each sqlite-v2 terminology file, with the concept maps it defines
 - each CodeSystem resource that has concepts (not supplements, nor `content: not-present`)
 - each other code system provider, through `indexIterator()` (`tx/cs/cs-api.js`): the codes it can
-  list, with their displays. A provider whose codes can't be enumerated gives what it knows of:
-  HGVS, the codes it has found valid. One that lists nothing isn't in the view
+  list, with their displays and properties (`indexProperties()`: what `properties()` gives,
+  unless the provider says otherwise; NDC gives none), and whatever else a code is to be found
+  by (`indexTerms()`: ICD-11's short codes, since its codes are entity ids), and their designations where the provider gives them
+  (`indexDesignations()`: ICD-11's, in every language it has). A provider whose codes can't be enumerated gives what it knows of:
+  HGVS, the codes it has found valid; UCUM, the common units and the units UCUM defines. NDC
+  lists its packages' 11-digit codes as well as their 10-digit ones. One that lists nothing
+  isn't in the view
+- the concept maps those providers give for the index (`indexMaps()`): NDC's, from each
+  package's 10-digit code to its 11-digit form. These are for browsing: `$translate` doesn't
+  know of them
 - each ConceptMap resource
+- each value set the value set providers give (`scanAllValueSets()`), then the closure of what
+  they include (`vs_closure`), worked out again each time
 
 The file is kept across restarts. Each thing in it records what it was built from (a file's name,
-size and date; a hash of a resource), so an update only builds what is new or changed and drops
+size and date; a resource's URL, version and package, and for a provider's codes the code
+system's version, since content doesn't change without a version change; and what the provider's `indexKey()` says besides: HGVS, how
+many codes it knows), so an update only builds what is new or changed and drops
 what the endpoint no longer has. An update runs after the server starts, and again when the
-endpoint's code systems change. Until the first update after a start has finished, every page
-says "Building view" and what it is doing (`<endpoint>/browse/status` shows the last update's result
+endpoint's code systems change. When only the value sets may have changed (a provider's
+`scanSignature()` does: VSAC's, when it is synchronised) only they are gone through, and the
+pages stay up meanwhile. Until the first update after a start has finished, every page
+says "Indexing terminology content for use" and what it is doing (`<endpoint>/browse/status` shows the last update's result
 afterwards, and what could not be brought in). The file is a copy: delete it and it is built
 again; it needs no backup.
+
+The pages' queries may take 10 seconds each: one that takes longer is stopped and the page says so
+(503), and so does a page asked for while 24 others are being answered, so that searches can't
+hold every connection to the file. A full text search whose words are in too many displays to
+put in order (more than 50,000: "of") gives the first matches there are, not the best. What the
+status page says of a failure has files' names without their folders; the log has the whole text.
 
 In a cluster the master builds the file and has the pages: the launcher sends `<endpoint>/browse`
 to it (`cluster.js`). An nginx that does the launcher's job needs the same rule.
@@ -45,7 +97,8 @@ to it (`cluster.js`). An nginx that does the launcher's job needs the same rule.
 | `view.js`, `view-worker.js` | working out what the endpoint has, and the thread that writes it |
 | `db-sqlite.js`, `schema-sqlite.js` | the SQLite database and its tables |
 | `cs-store.js`, `cm-store.js` | reading and writing code systems and concept maps (SQLite here; MySQL for the mappings module, `mappings/db.js`) |
-| `cs-content.js`, `cm-content.js`, `cs-v2.js` | the rows of a CodeSystem, a ConceptMap, a sqlite-v2 terminology file |
+| `vs-store.js` | reading and writing value sets (SQLite only: the mappings module has none) |
+| `cs-content.js`, `cm-content.js`, `cs-v2.js`, `vs-content.js` | the rows of a CodeSystem, a ConceptMap, a sqlite-v2 terminology file, a ValueSet |
 | `pages.js`, `view-template.html`, `assets/` | the HTML. `pages.at(base)` makes the pages for another path |
 
 Tests: `tests/tx/view/`, and the stores' in `tests/mappings/` (on SQLite always; on MySQL when one is configured).

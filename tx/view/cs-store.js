@@ -31,6 +31,9 @@ const SEARCH_LIMIT = 200;
 // more, and stops after SEARCH_WINDOW matches
 const SEARCH_WINDOW = 2000;
 const DISPLAY_SEARCH_MIN = 3;
+// a search of every code system reads this many times the matches it returns from each full
+// text index, best first, before it puts the inactive ones last
+const TEXT_WINDOW = 4;
 // in a focus with more descendants (or ancestors) than this, codes are read in the code
 // system's order and checked against the closure, rather than all read from the closure and sorted
 const FOCUS_SCAN = 20000;
@@ -40,6 +43,14 @@ const CLOSURE_BATCH = 20000;
 // rows: a 10 MB upload could otherwise fill the database
 const DEFAULT_MAX_CLOSURE_PER_CONCEPT = 100;
 const CLOSURE_FLOOR = 1000000;
+
+// the fewest characters of a search's last word that it may be the start of a word with
+const PREFIX_MIN = 2;
+// the most matches a full text search puts in order (rankOrder)
+const MAX_RANKED = 50000;
+// the most words of the vocabulary read for what a word may start
+const VOCAB_WINDOW = 20000;
+const LAST = '\u{10FFFF}';
 
 /** % _ and \ written so LIKE takes them literally */
 function likeEscape(s) {
@@ -167,8 +178,142 @@ class CodeSystemStore {
       const byDisplay = await q.all(`SELECT * FROM (SELECT code_id, code, display, in_current FROM code
         WHERE line_id = ? AND display LIKE ?${d.likeEscape}${current} LIMIT ?) w ORDER BY ${d.charLength('display')}, display LIMIT ?`,
       [lineId, '%' + like + '%', SEARCH_WINDOW, limit]);
-      return byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit);
+      const found = byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit);
+      const match = d.name === 'sqlite' ? CodeSystemStore.textMatch(t) : null;
+      if (found.length >= limit || !match) {
+        return found;
+      }
+      // and, where there is a full text index (SQLite: schema-sqlite.js designation_text), the codes
+      // of this code system's current version found by another designation, or another form of the
+      // code (matched: which)
+      for (const r of found) {
+        seen.add(r.code_id);
+      }
+      const byTerm = await q.all(`SELECT c.code_id, c.code, c.display, c.in_current, m.matched FROM (SELECT code_id AS id, version_id, term AS matched, rank AS score
+          FROM designation_text WHERE designation_text MATCH ?${await CodeSystemStore.rankOrder(q, 'designation_text', t)} LIMIT ?) m
+        JOIN code c ON c.code_id = m.id JOIN cs_line l ON l.line_id = c.line_id
+        WHERE c.line_id = ? AND m.version_id = l.current_version_id ORDER BY m.score, LENGTH(m.matched)`, [`term : (${match}) AND line : "L${Number(lineId)}"`, limit, lineId]);
+      for (const r of byTerm) {
+        if (!seen.has(r.code_id) && found.length < limit) {
+          seen.add(r.code_id);
+          found.push(r);
+        }
+      }
+      return found;
     });
+  }
+
+  /**
+   * A search of every code system at once, in their current versions: the codes that are the
+   * text or start with it (shortest first), then the codes whose display has the text's words
+   * (the last one may be the start of a word), best match first, then those with another
+   * designation that has them (matched: the designation). A code that is the text comes first
+   * whatever it is; after that, the active codes come before the inactive ones (each in the
+   * order above). Words are matched whole, without
+   * regard to case or accents, through the full text indexes: only a SQLite database has them
+   * (schema-sqlite.js code_text and designation_text).
+   * @param {string} text
+   * @param {{limit?: number}} [options]
+   * @returns {Promise<Array<{code_id, code, display, inactive, matched, line_id, uri, edition, title, visibility, version}>>} each
+   *   with its code system (line) and that line's current version; inactive: in that version
+   */
+  async searchAll(text, options = {}) {
+    if (this.db.dialect.name !== 'sqlite') {
+      throw new Error('Searching every code system at once needs the full text index, which only the SQLite database has');
+    }
+    const t = String(text || '').trim();
+    const limit = Math.min(Math.max(Number(options.limit) || SEARCH_LIMIT, 1), SEARCH_LIMIT);
+    if (!t) {
+      return [];
+    }
+    const from = `SELECT c.code_id, c.code, c.display, c.in_current, c.line_id, l.uri, l.edition, l.title, l.visibility, l.current_version_id, v.version,
+        COALESCE(cv.inactive, 0) AS inactive
+      FROM code c JOIN cs_line l ON l.line_id = c.line_id LEFT JOIN cs_version v ON v.version_id = l.current_version_id
+      LEFT JOIN code_version cv ON cv.version_id = l.current_version_id AND cv.code_id = c.code_id`;
+    const starts = this.db.dialect.startsWith('c.code', t);
+    const match = CodeSystemStore.textMatch(t);
+    return this.db.read(async (q) => {
+      const byCode = await q.all(`SELECT * FROM (${from} WHERE ${starts.sql} AND c.in_current = 1 ORDER BY c.code LIMIT ?) w
+        ORDER BY (code = ?) DESC, LENGTH(code), code, uri LIMIT ?`, [...starts.params, SEARCH_WINDOW, t, limit]);
+      if (!match) {
+        return byCode;
+      }
+      // (best first, unless there are too many to put in order: rankOrder)
+      const byText = await q.all(`SELECT w.* FROM (SELECT rowid AS id, rank AS score FROM code_text WHERE code_text MATCH ?${await CodeSystemStore.rankOrder(q, 'code_text', t)} LIMIT ?) m
+        JOIN (${from}) w ON w.code_id = m.id WHERE w.in_current = 1 ORDER BY m.score, LENGTH(w.display)`, [match, limit * TEXT_WINDOW]);
+      // every candidate, then the order: more are read than are returned, so that inactive codes
+      // among the best matches don't keep active ones out
+      const found = [];
+      const seen = new Set();
+      const add = (list) => {
+        for (const r of list) {
+          if (!seen.has(r.code_id)) {
+            seen.add(r.code_id);
+            found.push(r);
+          }
+        }
+      };
+      add(byCode);
+      add(byText);
+      const ordered = () => {
+        const place = (r) => (r.code === t ? 0 : r.inactive ? 2 : 1);
+        // (a stable sort: within each place, the order they were found in)
+        return found.map((r, i) => [r, i]).sort((a, b) => place(a[0]) - place(b[0]) || a[1] - b[1]).map(x => x[0]).slice(0, limit);
+      };
+      if (found.filter(r => !r.inactive).length < limit) {
+        // the other designations (of the current versions: every version's are indexed)
+        add(await q.all(`SELECT w.*, m.matched FROM (SELECT code_id AS id, version_id, term AS matched, rank AS score FROM designation_text
+            WHERE designation_text MATCH ?${await CodeSystemStore.rankOrder(q, 'designation_text', t)} LIMIT ?) m
+          JOIN (${from}) w ON w.code_id = m.id WHERE w.in_current = 1 AND m.version_id = w.current_version_id ORDER BY m.score, LENGTH(m.matched)`,
+        [`term : (${match})`, limit * TEXT_WINDOW]));
+      }
+      return ordered();
+    });
+  }
+
+  /**
+   * A text as a full text query: its words (letters and digits; anything else separates them),
+   * each quoted, so nothing in it is the index's query syntax, and all to be present; the last
+   * may be the start of a word, if it has PREFIX_MIN characters or more (fewer start too many)
+   * @param {string} text
+   * @returns {string|null} null: no words to look for
+   */
+  static textMatch(text) {
+    const words = CodeSystemStore.textWords(text);
+    if (!words.length || (words.length === 1 && words[0].length < 2)) {
+      return null;
+    }
+    return words.map((w, i) => `"${w}"${i === words.length - 1 && w.length >= PREFIX_MIN ? '*' : ''}`).join(' AND ');
+  }
+
+  static textWords(text) {
+    return String(text).match(/[\p{L}\p{N}]+/gu) || [];
+  }
+
+  /**
+   * How a full text search's matches are to be taken: best first (ORDER BY rank), unless its
+   * words are so common that there are too many to put in order. The index scores every match
+   * before it gives the best ones, so "of" (in millions of displays) costs seconds; such a search
+   * takes the first matches there are instead. The words are all to be present, so it is the
+   * rarest that says how many matches there can be: each one's count is read from the index's
+   * vocabulary (schema-sqlite.js: code_text_vocab, designation_text_vocab)
+   * @param {Object} q - a connection
+   * @param {string} index - code_text or designation_text
+   * @param {string} text - as textMatch was given
+   * @returns {Promise<string>} ' ORDER BY rank' or ''
+   */
+  static async rankOrder(q, index, text) {
+    const words = CodeSystemStore.textWords(text);
+    let fewest = Infinity;
+    for (let i = 0; i < words.length && fewest > MAX_RANKED; i++) {
+      // as the index has them: lower case, without accents
+      const term = words[i].toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+      const prefix = i === words.length - 1 && words[i].length >= PREFIX_MIN;
+      const row = prefix ? await q.get(`SELECT COALESCE(SUM(doc), 0) AS n FROM (SELECT doc FROM ${index}_vocab WHERE term >= ? AND term <= ? LIMIT ?)`, [term, term + LAST, VOCAB_WINDOW])
+        : await q.get(`SELECT COALESCE(SUM(doc), 0) AS n FROM ${index}_vocab WHERE term = ?`, [term]);
+      fewest = Math.min(fewest, Number(row.n));
+    }
+    return fewest > MAX_RANKED ? '' : ' ORDER BY rank';
   }
 
   /**
@@ -358,6 +503,10 @@ class CodeSystemStore {
 
   async deleteAll(table, versionId) {
     if (this.db.dialect.name === 'sqlite') {
+      if (table === 'code_designation') {
+        // (their full text index: not a trigger's to keep, schema-sqlite.js)
+        await this.db.write(q => q.run('DELETE FROM designation_text WHERE version_id = ?', [versionId]));
+      }
       // (no DELETE ... LIMIT; and one writer, so nothing waits on a long delete)
       await this.db.write(q => q.run(`DELETE FROM ${table} WHERE version_id = ?`, [versionId]));
       return;
@@ -572,6 +721,19 @@ class CodeSystemStore {
         c.properties.forEach((p, n) => properties.push([versionId, ids.get(c.code), n, p.group || null, p.code, p.type, p.value, p.system, p.display]));
       }
       await q.insertMany('code_designation', ['version_id', 'code_id', 'seq', 'language', 'use_system', 'use_code', 'use_display', 'value'], designations);
+      if (this.db.dialect.name === 'sqlite') {
+        // the designations' full text index (schema-sqlite.js designation_text): not the ones that are the display, which is indexed itself
+        // and what else a concept is to be found by (terms: a provider's, tx/view/view.js listed)
+        const terms = [];
+        for (const c of batch) {
+          for (const value of [...c.designations.map(d => d.value), ...(c.terms || [])]) {
+            if (value !== c.display) {
+              terms.push([value, `L${lineId}`, ids.get(c.code), versionId]);
+            }
+          }
+        }
+        await q.insertMany('designation_text', ['term', 'line', 'code_id', 'version_id'], terms);
+      }
       await q.insertMany('code_property', ['version_id', 'code_id', 'seq', 'group_no', 'property', 'value_type', 'value', 'value_system', 'value_display'], properties);
       return batch.length * 2 + designations.length + properties.length;
     });

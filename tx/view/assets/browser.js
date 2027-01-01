@@ -2,14 +2,19 @@
 // results as the user types, and a code chosen on the left (or a parent, child or version on the
 // right) is fetched into the right without reloading the page. Every state is a URL (pushState),
 // and the page works without this script (the forms and links reload it).
+//
+// The search of every code system (pages.js searchPage: data-mode="all") is the same page, with
+// the code system chosen along with the code (each match says which it is in), and its own width.
 (function () {
   'use strict';
   var browser = document.querySelector('.mappings-browser');
   if (!browser || !window.fetch || !window.history.pushState) {
     return;
   }
+  var everywhere = browser.getAttribute('data-mode') === 'all';
   var lineId = browser.getAttribute('data-line');
-  var base = (browser.getAttribute('data-base') || '/mappings') + '/cs/' + lineId;
+  var root = browser.getAttribute('data-base') || '/mappings';
+  var base = everywhere ? root + '/search' : root + '/cs/' + lineId;
   var q = document.getElementById('cs-q');
   var all = document.getElementById('cs-all');
   var versionSelect = document.getElementById('cs-version');
@@ -20,9 +25,15 @@
   var searchSeq = 0;
   var detailSeq = 0;
 
+  // a code system's id is a number: nothing else from the address (or a link) goes into the path
+  // that a code's details are fetched from
+  function lineOf(value) {
+    return /^\d+$/.test(value || '') ? value : '';
+  }
+
   function readState(search) {
     var p = new URLSearchParams(search);
-    return { q: p.get('q') || '', all: p.get('all') === '1', version: p.get('version') || '', code: p.get('code') || '',
+    return { q: p.get('q') || '', all: p.get('all') === '1', version: p.get('version') || '', code: p.get('code') || '', line: lineOf(p.get('line')),
       focus: p.get('focus') || '', axis: p.get('axis') === 'ancestors' ? 'ancestors' : '' };
   }
 
@@ -30,6 +41,7 @@
     var p = new URLSearchParams();
     if (s.q) { p.set('q', s.q); }
     if (s.all) { p.set('all', '1'); }
+    if (s.line) { p.set('line', s.line); }
     if (s.version) { p.set('version', s.version); }
     if (s.code) { p.set('code', s.code); }
     if (s.focus) { p.set('focus', s.focus); }
@@ -58,24 +70,29 @@
   }
 
   function markActive() {
-    var items = results.querySelectorAll('li');
+    var items = results.querySelectorAll('li, tbody tr');
     for (var i = 0; i < items.length; i++) {
       var a = items[i].querySelector('a.cs-code-link');
-      items[i].classList.toggle('mappings-active', !!a && a.getAttribute('data-code') === state.code);
+      items[i].classList.toggle('mappings-active', !!a && a.getAttribute('data-code') === state.code
+        && (!everywhere || a.getAttribute('data-line') === state.line));
     }
   }
 
   function search() {
+    if (everywhere) {
+      load(base + '/results' + query({ q: state.q, line: state.line, code: state.code }), results, 'search', markActive);
+      return;
+    }
     load(base + '/search' + query({ q: state.q, all: state.all, version: state.version, code: state.code, focus: state.focus, axis: state.axis }),
       results, 'search', markActive);
   }
 
   function showCode() {
-    if (!state.code) {
+    if (!state.code || (everywhere && !state.line)) {
       detail.innerHTML = '<p class="mappings-hint">Choose a code on the left.</p>';
       return;
     }
-    load(base + '/code' + query({ code: state.code, version: state.version }), detail, 'detail', showTab);
+    load((everywhere ? root + '/cs/' + encodeURIComponent(state.line) : base) + '/code' + query({ code: state.code, version: state.version }), detail, 'detail', showTab);
     markActive();
   }
 
@@ -118,11 +135,13 @@
       search();
     }, 250);
   });
-  all.addEventListener('change', function () {
-    state.all = all.checked;
-    push();
-    search();
-  });
+  if (all) {
+    all.addEventListener('change', function () {
+      state.all = all.checked;
+      push();
+      search();
+    });
+  }
   document.getElementById('cs-search').addEventListener('submit', function (e) {
     e.preventDefault();
     clearTimeout(timer);
@@ -144,6 +163,10 @@
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) {
       return;
     }
+    // (a search within a code's descendants is in its code system's page: the link goes there)
+    if (everywhere && a.classList.contains('cs-focus-link')) {
+      return;
+    }
     e.preventDefault();
     if (a.classList.contains('cs-focus-link')) {
       // search within a code's descendants or ancestors (or, with no code, the whole system again)
@@ -162,6 +185,12 @@
       if (versionSelect) { versionSelect.value = state.version; }
       if (focusVersionChanged) { search(); }
     } else {
+      // a match says which code system it is in (and the version shown was the last one's)
+      var line = lineOf(a.getAttribute('data-line'));
+      if (everywhere && line && line !== state.line) {
+        state.line = line;
+        state.version = '';
+      }
       state.code = a.getAttribute('data-code');
     }
     push();
@@ -170,7 +199,7 @@
   window.addEventListener('popstate', function () {
     state = readState(window.location.search);
     q.value = state.q;
-    all.checked = state.all;
+    if (all) { all.checked = state.all; }
     if (versionSelect && state.version) { versionSelect.value = state.version; }
     search();
     showCode();
@@ -184,7 +213,8 @@
   // the width is kept in local storage, as a percentage of the browser's width
   function splitter() {
     var bar = browser.querySelector('.mappings-splitter');
-    var KEY = 'fhirsmith.mappings.leftWidth';
+    // (the search of every code system has more on the left: its width is its own)
+    var KEY = everywhere ? 'fhirsmith.mappings.leftWidth.all' : 'fhirsmith.mappings.leftWidth';
     var MIN = 15;
     var MAX = 75;
     if (!bar) { return; }

@@ -28,6 +28,8 @@ const folders = require('../../library/server/folder-setup');
 const pages = require('./pages');
 const { CodeSystemStore, SEARCH_LIMIT } = require('./cs-store');
 const { ConceptMapStore } = require('./cm-store');
+const { ValueSetStore } = require('./vs-store');
+const { canonicalUrl } = require('./vs-content');
 const { TxView } = require('./view');
 
 class TerminologyBrowser {
@@ -105,6 +107,29 @@ class TerminologyBrowser {
   /** Whether maps have proposals at all */
   hasProposals() {
     return false;
+  }
+
+  /** How a code's details are laid out (pages.js detailFragment's options) */
+  detailLayout() {
+    return {};
+  }
+
+  /**
+   * How many value sets depend on each code system, by its URL; null where there are no value
+   * sets to browse (the mappings module)
+   * @returns {Promise<Map<string, number>|null>}
+   */
+  async valueSetCounts() {
+    return null;
+  }
+
+  /**
+   * The value sets a map is from and to (its source and target scope), for its page
+   * @returns {Promise<Array<{side: string, canonical: string, held: Object|null}>|null>}
+   */
+  // eslint-disable-next-line no-unused-vars
+  async mapScopes(map) {
+    return null;
   }
 
   /** The navigation links for what the user can do */
@@ -216,7 +241,8 @@ class TerminologyBrowser {
       l.maps_to = to.has(l.line_id) ? to.get(l.line_id).size : 0;
       l.map_count = new Set([...(from.get(l.line_id) || []), ...(to.get(l.line_id) || [])]).size;
     }
-    this.render(res, 'Code Systems', this.pages.homePage(lines, { canUpload: this.isManager(user), isManagerOf: (uri) => this.isManager(user, uri) }),
+    this.render(res, 'Code Systems', this.pages.homePage(lines, { canUpload: this.isManager(user), isManagerOf: (uri) => this.isManager(user, uri),
+      valueSets: await this.valueSetCounts() }),
       { contextLink: this.navFor(user) });
   }
 
@@ -257,11 +283,48 @@ class TerminologyBrowser {
     const versions = await this.store.versions(line.line_id);
     const searched = await this.runSearch(line, s);
     const detail = s.code ? await this.codeDetail(line, s, user) : undefined;
+    const valueSets = await this.valueSetCounts();
     this.render(res, line.title || line.uri, this.pages.browserPage(line, {
       ...s,
+      searchAll: !!this.detailLayout().searchAll,
       resultsHtml: await this.resultsHtml(line, s, searched, user),
-      detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' : this.pages.detailFragment(detail, { ...s, canPropose: this.canPropose(user) })
-    }), { contextLink: this.navFor(user), heading: this.pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri) }) });
+      detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' : this.pages.detailFragment(detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
+    }), { contextLink: this.navFor(user), heading: this.pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri),
+      valueSets: valueSets ? valueSets.get(line.uri) || 0 : null }) });
+  }
+
+  /**
+   * The search of every code system at once (cs-store.js searchAll; a SQLite database only):
+   * the matches in the code systems the user may see
+   */
+  async runSearchAll(q, user) {
+    return (await this.store.searchAll(q)).filter(r => this.canView(user, r));
+  }
+
+  searchAllParams(req) {
+    const s = this.searchParams(req);
+    return { q: s.q, code: s.code, version: s.version, line: /^\d+$/.test(String(req.query.line || '')) ? String(req.query.line) : '' };
+  }
+
+  /** The page that searches every code system: the matches, and the code chosen among them */
+  async searchAllPage(req, res) {
+    const user = this.currentUser(req);
+    const s = this.searchAllParams(req);
+    const results = await this.runSearchAll(s.q, user);
+    let detailHtml = '<p class="mappings-hint">Choose a code on the left.</p>';
+    if (s.line && s.code) {
+      const line = await this.store.line(Number(s.line));
+      // (a code system someone may not see is as unknown as one that doesn't exist)
+      detailHtml = line && this.canView(user, line) ? this.pages.detailFragment(await this.codeDetail(line, s, user), { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
+        : '<p class="mappings-hint">No such code system.</p>';
+    }
+    this.render(res, 'Search All Code Systems', this.pages.searchPage({ q: s.q, resultsHtml: this.pages.searchAllFragment(results, s, SEARCH_LIMIT), detailHtml }),
+      { contextLink: this.navFor(user) });
+  }
+
+  async searchAllResults(req, res) {
+    const s = this.searchAllParams(req);
+    res.type('html').send(this.pages.searchAllFragment(await this.runSearchAll(s.q, this.currentUser(req)), s, SEARCH_LIMIT));
   }
 
   async searchFragment(req, res) {
@@ -280,7 +343,7 @@ class TerminologyBrowser {
     }
     const s = this.searchParams(req);
     const detail = await this.codeDetail(found.line, s, found.user);
-    res.type('html').send(this.pages.detailFragment(detail, { ...s, canPropose: this.canPropose(found.user) }));
+    res.type('html').send(this.pages.detailFragment(detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(found.user) }));
   }
 
   /** The ready maps the user may see */
@@ -375,7 +438,7 @@ class TerminologyBrowser {
     const groupId = Number(req.query.group) || (groups[0] && groups[0].group_id);
     const group = groups.find(g => g.group_id === groupId) || null;
     const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
-    const offset = /^\d+$/.test(String(req.query.offset || '')) ? Number(req.query.offset) : 0;
+    const offset = typeof req.query.offset === 'string' && /^\d{1,15}$/.test(req.query.offset) ? Number(req.query.offset) : 0;
     const elements = group ? await this.maps.elements(group, { q, offset, canView: (l) => this.canView(user, l) }) : null;
     const definedBy = await this.maps.definedBy(map);
     // (one a terminology file defined is read-only: no owners, no proposals)
@@ -390,24 +453,36 @@ class TerminologyBrowser {
       group, elements, q, owners: this.withUserNames(owners.filter(o => !o.auth_group_id).map(o => ({ ...o, user_login: o.login }))),
       ownerGroups, groupChoices: owns ? this.ownerGroupChoices(user).filter(g => !ownerGroups.some(o => o.id === g.id)) : [],
       canDelete: owns, csrf: res.locals._csrf, canPropose: this.canPropose(user) && !definedBy, proposals: this.hasProposals(),
-      definedBy: definedBy && this.canView(user, definedBy) ? definedBy : null, readOnly: !!definedBy
+      definedBy: definedBy && this.canView(user, definedBy) ? definedBy : null, readOnly: !!definedBy, scopes: await this.mapScopes(map)
     }), { contextLink: this.navFor(user) });
   }
 }
 
 const VIEW_SEGMENT = 'browse';
+// the most requests the view's pages work on at once: its database has 4 connections to read
+// with, and a search can hold one for seconds, so more than this are told to come back (503)
+// rather than queue behind them without limit
+const MAX_IN_FLIGHT = 24;
 
 class TxContentBrowser extends TerminologyBrowser {
   /**
    * @param {Object} log
+   * @param {function(number): void} [onHit] - called for each request the pages answer (not
+   *   their assets), with how long it took in ms: the tx module counts them for its statistics
    */
-  constructor(log) {
+  constructor(log, onHit = null) {
     super();
     this.log = log;
+    this.onHit = typeof onHit === 'function' ? onHit : null;
+    this.inFlight = 0;
     this.router = express.Router();
     this.view = null;
     this.base = null;
     this.endpoint = null;
+    /** @type {import('./vs-store').ValueSetStore} */
+    this.valueSets = null;
+    // how many value sets depend on each code system: worked out when asked for, again after each update
+    this.vsCounts = null;
   }
 
   get pages() {
@@ -416,6 +491,11 @@ class TxContentBrowser extends TerminologyBrowser {
 
   get template() {
     return this.templateName;
+  }
+
+  /** The hierarchy under the code's details, as the maps are: parents, children, maps from, maps to */
+  detailLayout() {
+    return { relationshipsBelow: true, searchAll: true };
   }
 
   /**
@@ -433,12 +513,16 @@ class TxContentBrowser extends TerminologyBrowser {
       log: this.log,
       maxClosurePerConcept: settings.maxClosurePerConcept,
       provider,
-      onUpdated: async () => this.refreshDbSize()
+      onUpdated: async () => {
+        this.vsCounts = null;
+        this.refreshDbSize();
+      }
     });
     await this.view.start();
     this.db = this.view.db;
     this.store = new CodeSystemStore(this.db, { maxClosurePerConcept: settings.maxClosurePerConcept });
     this.maps = new ConceptMapStore(this.db);
+    this.valueSets = new ValueSetStore(this.db);
     // the template, with where these pages are (the file is the server's own: nothing in it is a request's)
     this.templateName = `tx-view:${this.base}`;
     htmlServer.loadTemplate(this.templateName, path.join(__dirname, 'view-template.html'));
@@ -454,26 +538,114 @@ class TxContentBrowser extends TerminologyBrowser {
   /** Reading only, and not until the view is up to date */
   setupRoutes() {
     const r = this.router;
-    const h = (fn) => (req, res, next) => {
+    // (counted: not the page that says the content is being indexed, which asks again every 3 seconds)
+    const h = (fn, counted = true) => (req, res, next) => {
       res.locals.mappingsStart = Date.now();
-      void Promise.resolve(fn.call(this, req, res)).catch(next);
+      if (this.inFlight >= MAX_IN_FLIGHT) {
+        res.setHeader('Retry-After', '5');
+        return this.sendError(res, 503, 'The terminology browser is busy: try again in a few seconds');
+      }
+      this.inFlight++;
+      void Promise.resolve().then(() => fn.call(this, req, res)).catch((e) => {
+        // (a query that took too long was stopped: db-sqlite.js)
+        if (e && e.timeout && !res.headersSent) {
+          this.log.warn(`view: a page's query ran out of time: ${req.url}`);
+          return this.sendError(res, 503, 'That took too long, and was stopped: try a more specific search');
+        }
+        return next(e);
+      }).finally(() => {
+        this.inFlight--;
+        if (counted && this.onHit) {
+          this.onHit(Date.now() - res.locals.mappingsStart);
+        }
+      });
     };
     r.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '1h' }));
     r.get('/status', h(this.status));
-    r.use((req, res, next) => (this.view.state.ready ? next() : h(this.status)(req, res, next)));
+    r.use((req, res, next) => (this.view.state.ready ? next() : h(this.status, false)(req, res, next)));
     r.get('/', h(this.home));
     r.get('/maps', h(this.mapsList));
     r.get('/maps/:map', h(this.mapPage));
+    r.get('/vs', h(this.valueSetsList));
+    r.get('/vs/:vs', h(this.valueSetPage));
+    r.get('/search', h(this.searchAllPage));
+    r.get('/search/results', h(this.searchAllResults));
     r.get('/cs/:line', h(this.browse));
     r.get('/cs/:line/search', h(this.searchFragment));
     r.get('/cs/:line/code', h(this.codeFragment));
     r.use((req, res) => this.sendError(res, 404, 'No such page'));
   }
 
+  async valueSetCounts() {
+    // (the promise: requests that arrive together share the one query)
+    if (this.vsCounts === null) {
+      const counts = this.valueSets.systemCounts();
+      this.vsCounts = counts;
+      counts.catch(() => {
+        if (this.vsCounts === counts) {
+          this.vsCounts = null;
+        }
+      });
+    }
+    return this.vsCounts;
+  }
+
+  async mapScopes(map) {
+    const scopes = [['Source', map.source_scope], ['Target', map.target_scope]].filter(([, canonical]) => typeof canonical === 'string' && canonical);
+    const held = await this.valueSets.byUrl(scopes.map(([, canonical]) => canonicalUrl(canonical)));
+    return scopes.map(([side, canonical]) => ({ side, canonical, held: held.get(canonicalUrl(canonical)) || null }));
+  }
+
+  /** The code systems in the view, by URL (SNOMED CT has one an edition) */
+  async linesByUri() {
+    const lines = new Map();
+    for (const l of await this.store.lines()) {
+      if (!lines.has(l.uri)) {
+        lines.set(l.uri, []);
+      }
+      lines.get(l.uri).push(l);
+    }
+    return lines;
+  }
+
+  /**
+   * The value sets: ?q= words of the name, title or URL; ?system=<code system URL>: those that
+   * depend on it; ?uses=<value set>: those that depend on it; ?usedby=<value set>: those it
+   * depends on (each at any depth of inclusion); ?offset=
+   */
+  async valueSetsList(req, res) {
+    const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const number = (v) => (typeof v === 'string' && v.length <= 15 && /^\d+$/.test(v) ? Number(v) : 0);
+    const named = {};
+    for (const name of ['uses', 'usedby']) {
+      named[name] = null;
+      if (req.query[name] !== undefined) {
+        named[name] = number(req.query[name]) ? await this.valueSets.valueSet(number(req.query[name])) : null;
+        if (!named[name]) {
+          return this.sendError(res, 404, 'No such value set');
+        }
+      }
+    }
+    const q = text(req.query.q, 200);
+    const system = text(req.query.system, 1024);
+    const result = await this.valueSets.list({ q, system, uses: named.uses ? named.uses.vs_id : null, usedBy: named.usedby ? named.usedby.vs_id : null,
+      offset: number(req.query.offset) });
+    this.render(res, 'Value Sets', this.pages.valueSetsPage(result, { q, system, uses: named.uses, usedBy: named.usedby, lines: await this.linesByUri(), endpoint: this.endpoint }));
+  }
+
+  async valueSetPage(req, res) {
+    const id = Number(req.params.vs);
+    const vs = Number.isInteger(id) && id > 0 ? await this.valueSets.detail(id) : null;
+    if (!vs) {
+      return this.sendError(res, 404, 'No such value set');
+    }
+    this.render(res, vs.title || vs.name || vs.url, this.pages.valueSetPage(vs, { lines: await this.linesByUri(), endpoint: this.endpoint }));
+  }
+
   /** How the view is: being built (every page, until it is up to date), or what the last update did */
   async status(req, res) {
     const s = this.view.state;
-    this.render(res, s.ready ? 'View Status' : 'Building View', this.pages.viewStatusPage(s, this.endpoint), { status: s.ready ? 200 : 503, refresh: !s.ready });
+    this.render(res, s.ready ? 'View Status' : 'Indexing Terminology Content for Use', this.pages.viewStatusPage(s, this.endpoint), { status: s.ready ? 200 : 503, refresh: !s.ready });
   }
 
   async shutdown() {
@@ -486,4 +658,4 @@ class TxContentBrowser extends TerminologyBrowser {
   }
 }
 
-module.exports = { TerminologyBrowser, TxContentBrowser, VIEW_SEGMENT };
+module.exports = { TerminologyBrowser, TxContentBrowser, VIEW_SEGMENT, MAX_IN_FLIGHT };
