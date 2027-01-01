@@ -450,11 +450,17 @@ const methods = {
   },
 
   async funcMatchesFull(context, focus, exp) {
-    const sw = this.convertToString(await this.stringParameter(context, exp));
-    if (focus.length === 1 && !noString(sw)) {
+    const swb = await this.stringParameter(context, exp);
+    const sw = this.convertToString(swb);
+    // (the same rules as matches() for what there is nothing to say about)
+    if (focus.length === 0 || swb.length === 0 || noString(sw)) {
+      // nothing to match, or nothing to match it with: empty
+      return [];
+    } else if (focus.length === 1) {
       if (this.isStringish(context, focus[0])) {
         const st = this.convertItemToString(focus[0]);
-        return this.makeBoolean(!noString(st) && regexUtilities.compile(sw, 's').matches(st));
+        // (an empty string: empty)
+        return noString(st) ? [] : this.makeBoolean(regexUtilities.compile(sw, 's').matches(st));
       }
       return [];
     }

@@ -320,7 +320,7 @@ const CALENDAR_KEYWORDS = ['year', 'years', 'month', 'months', 'week', 'weeks', 
  * Whether the value converts to a FHIRPath Quantity: a number does, and a Quantity (FHIR or System)
  * does if its unit is a UCUM code, or it has no code and its unit is a calendar duration keyword. A
  * FHIR Quantity with a unit that is only text, with no unit at all, or with a code from another
- * system, does not
+ * system, does not. One with no unit and no code counts as '1'
  */
 function isFHIRPathQuantity(b) {
   if (!isQuantityValue(b)) {
@@ -332,6 +332,9 @@ function isFHIRPathQuantity(b) {
   }
   if (hasCode(q)) {
     return !hasSystem(q) || q.system === UCUM;
+  }
+  if (!hasUnit(q)) {
+    return true; // no unit and no code: it counts as '1' (see isPlastic)
   }
   return hasUnit(q) && CALENDAR_KEYWORDS.includes(q.unit);
 }
@@ -1258,7 +1261,8 @@ const methods = {
     let hasDecimal = false;
     for (let i = 0; i < focus.length; i++) {
       const b = focus[i];
-      if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES)) {
+      // (a time is compared by its parts, like the dates: 10:30:00 equals 10:30:00.0)
+      if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES, 'time')) {
         return null;
       }
       let v = b.primitiveValue();

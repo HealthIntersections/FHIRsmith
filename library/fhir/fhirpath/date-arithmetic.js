@@ -61,6 +61,9 @@ const SECOND = 5;
 // more than any date or time can be moved by, in any unit (9999 years is about 3.2E14 milliseconds)
 const MAX = BigDecimal.parse('1E15');
 
+// an amount with more digits than this has no use for a date or time (see add)
+const MAX_DIGITS = 50;
+
 // the years Java's LocalDateTime can hold: past them there is no result, for a Time too
 const MAX_JAVA_YEAR = 999999999n;
 
@@ -334,6 +337,11 @@ function add(kind, value, amount, unit, subtract) {
     throw new DateArithmeticError('not-allowed', unit, kind);
   }
   if (value == null || amount == null || amount.abs().compareTo(MAX) > 0) {
+    return null;
+  }
+  if (amount.scale() > MAX_DIGITS || amount.precision() > MAX_DIGITS) {
+    // an amount with more digits than any date or time has use for (1E-400, say): working with it as it is
+    // would write all those digits out, so there's no result for it, as for one that is too big
     return null;
   }
   const v = parse(kind, value);
