@@ -337,6 +337,16 @@ function rebuildError(info, sql) {
   return err;
 }
 
+/** What a query that ran out of time (a pool's queryTimeout) fails with */
+function timeoutError(message, sql) {
+  const err = new Error(message);
+  err.timeout = true;
+  if (sql) {
+    err.sql = sql;
+  }
+  return err;
+}
+
 class SqliteWorkerPool {
 
   /**
@@ -351,6 +361,11 @@ class SqliteWorkerPool {
    *   not see a schema change the writer makes
    * @param {string[]} [options.pragmas] - run on each connection as it opens
    * @param {number} [options.busyTimeout] - ms a connection waits for a lock another holds (default 5000)
+   * @param {number} [options.queryTimeout] - ms a query outside a transaction may take (default: as
+   *   long as it takes). One that takes longer fails (its error has timeout: true) and another
+   *   worker takes its worker's place, so a query that reads too much can't hold a connection (its
+   *   thread ends when the statement does: nothing interrupts one); one that waited that long for
+   *   a worker fails without running. For pools that answer requests
    * @param {Object} [options.options] - other node:sqlite open options
    * @returns {Promise<SqliteWorkerPool>}
    */
@@ -365,8 +380,11 @@ class SqliteWorkerPool {
     return pool;
   }
 
-  constructor(path, { size, readOnly = true, pragmas = [], busyTimeout, options = {} } = {}) {
+  constructor(path, { size, readOnly = true, pragmas = [], busyTimeout, queryTimeout, options = {} } = {}) {
     this.config = { [WORKER_MARK]: true, path, options: { ...options, readOnly, busyTimeout }, pragmas };
+    this.queryTimeout = Number.isInteger(queryTimeout) && queryTimeout > 0 ? queryTimeout : 0;
+    // how many workers whose query ran out of time are still ending (_timedOut)
+    this.ending = 0;
     // queries waiting for a worker: {id, method, sql, params, resolve, reject, slot?} - a query of a
     // transaction has the slot it must run on; {reserve: true, resolve, reject} waits for a worker to
     // hold for a transaction
@@ -532,7 +550,8 @@ class SqliteWorkerPool {
       return Promise.reject(new Error('The SQLite worker stopped during the transaction'));
     }
     return new Promise((resolve, reject) => {
-      this.queue.push({ id: this.nextId++, method, sql, params: params === null || bound ? params : bindAll(params), chunk, resolve, reject, slot });
+      this.queue.push({ id: this.nextId++, method, sql, params: params === null || bound ? params : bindAll(params), chunk, resolve, reject, slot,
+        queuedAt: Date.now() });
       this._dispatch();
     });
   }
@@ -614,6 +633,8 @@ class SqliteWorkerPool {
     if (!job || job.id !== msg.id) {
       return;
     }
+    // (answered, or an iteration's first chunk: the time allowed is for a query to answer)
+    clearTimeout(job.timer);
     const delivery = job.sentAt ? Date.now() - job.sentAt - (msg.took || 0) : 0;
     if (job.method === 'iterate' && !msg.error && !msg.done) {
       // a chunk: the worker stays with the iteration, for the next one
@@ -656,6 +677,7 @@ class SqliteWorkerPool {
     if (slot.job) {
       const job = slot.job;
       slot.job = null;
+      clearTimeout(job.timer);
       // (an iteration between chunks has nothing waiting: its next _more() finds the worker gone)
       if (job.reject) {
         job.reject(new Error(`The SQLite worker stopped while running the query (${why})`));
@@ -721,13 +743,60 @@ class SqliteWorkerPool {
           job.resolve(slot);
           continue;
         }
+        // (queryTimeout: not a transaction's queries, which hold their connection anyway)
+        const limited = this.queryTimeout > 0 && !job.slot;
+        if (limited && Date.now() - job.queuedAt >= this.queryTimeout) {
+          job.reject(timeoutError(`The query waited ${this.queryTimeout} ms for a connection`, job.sql));
+          continue;
+        }
         slot.job = job;
         slot.state = 'busy';
         slot.worker.ref(); // a query in hand keeps the process alive until it's answered
+        if (limited) {
+          job.timer = setTimeout(() => this._timedOut(slot, job), this.queryTimeout);
+          job.timer.unref();
+        }
         job.sentAt = Date.now();
         slot.worker.postMessage({ id: job.id, method: job.method, sql: job.sql, params: job.params, chunk: job.chunk });
       }
     }
+  }
+
+  /**
+   * A query has run for queryTimeout: it fails, and its worker is told to stop. A worker stops
+   * only when SQLite gives it the thread back (nothing interrupts a statement that is running),
+   * so another is started in its place at once, and the old one ends when its query does; unless
+   * as many as the pool's size are already ending, when this one's place waits for it (_exit
+   * starts another then), so queries that never end can't start threads without limit
+   */
+  _timedOut(slot, job) {
+    if (slot.job !== job || !slot.worker) {
+      return;
+    }
+    const worker = slot.worker;
+    slot.job = null;
+    const fail = job.reject;
+    job.resolve = null;
+    job.reject = null;
+    if (fail) {
+      fail(timeoutError(`The query took longer than ${this.queryTimeout} ms`, job.sql));
+    }
+    if (this.ending < this.slots.length && !this.closed) {
+      this.ending++;
+      worker.unref(); // (nothing waits for it)
+      worker.once('exit', () => {
+        this.ending--;
+      });
+      // (its messages and its exit are no longer the slot's: _message and _exit look at slot.worker)
+      this._start(slot);
+      slot.ready.catch(err => {
+        slot.state = 'failed';
+        this._failQueueIfNoWorkers(err);
+      });
+    } else {
+      slot.state = 'stopping';
+    }
+    void worker.terminate();
   }
 
   async _stop(slot) {

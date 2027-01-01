@@ -28,6 +28,9 @@ const { SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 
 const READERS = 4;
 const BUSY_TIMEOUT_MS = 30000;
+// how long a query for a page may take (the connections that only read: the pages'). A search
+// that reads too much is stopped, so a few of them can't hold every connection
+const PAGE_QUERY_TIMEOUT_MS = 10000;
 // the last character there is, as UTF-8 sorts: the end of the range of what starts with a text
 const LAST = '\u{10FFFF}';
 
@@ -122,12 +125,13 @@ class Query {
 class MappingsSqliteDatabase {
   /**
    * @param {string} file - the database file (its folder is made)
-   * @param {{reader?: boolean}} [options] - reader: only the connections that read (another
-   *   thread has the writer: view-worker.js)
+   * @param {{reader?: boolean, queryTimeout?: number}} [options] - reader: only the connections that read (another
+   *   thread has the writer: view-worker.js), for the pages: their queries may take queryTimeout ms (default 10 s)
    */
   constructor(file, options = {}) {
     this.file = file;
     this.reader = options.reader === true;
+    this.queryTimeout = Number.isInteger(options.queryTimeout) && options.queryTimeout > 0 ? options.queryTimeout : PAGE_QUERY_TIMEOUT_MS;
     this.dialect = DIALECT;
     this.writer = null;
     this.readers = null;
@@ -141,7 +145,8 @@ class MappingsSqliteDatabase {
     });
     try {
       // (read-write connections that only read: a read-only one may not see a schema change)
-      this.readers = await SqliteWorkerPool.open(this.file, { size: READERS, readOnly: false, busyTimeout: BUSY_TIMEOUT_MS });
+      this.readers = await SqliteWorkerPool.open(this.file, { size: READERS, readOnly: false, busyTimeout: BUSY_TIMEOUT_MS,
+        queryTimeout: this.reader ? this.queryTimeout : undefined });
     } catch (err) {
       if (this.writer) {
         await this.writer.close();

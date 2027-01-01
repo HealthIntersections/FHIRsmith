@@ -17,13 +17,30 @@
  * built from. It is written when everything from that source is in (the "complete" marker), so
  * a row without one was never finished and is built again.
  *
+ * And for searching every code system at once (cs-store.js searchAll): code_text, a full text
+ * index (FTS5) of the codes' displays, kept in step with the code table by triggers (its rows
+ * are the code table's: external content); and designation_text, the same for the codes' other
+ * designations (those that aren't the display) and whatever else they are to be found by (a
+ * listed provider's terms: ICD-11's short codes), each with its code and version, which the code
+ * system store writes and removes with a version's concepts (a table WITHOUT ROWID can't be an
+ * index's content). Words are matched without regard to case or accents.
+ *
+ * And the value sets (vs-store.js; the view only): value_set, one row a URL (the version the
+ * server gives for it; res_id: its id on the server), each written whole in one transaction with
+ * what it was built from (sync_key); vs_system, the code systems it names (compose include and
+ * exclude; an expansion's, when that is all there is); vs_import, the value sets it imports, by
+ * URL (held here or not); and vs_closure, every value set held here that it depends on through
+ * those imports, at any depth, worked out again after each update.
+ *
  * The database is only ever a copy of other content: a schema that isn't this one is dropped and
- * made again, not migrated.
+ * made again, not migrated; except where a version only added tables (ADDED: the value sets', in
+ * 5; the full text indexes' vocabularies, in 6), which are made in a database of the version before, so that what took hours to build (the
+ * big code systems) isn't built again for them.
  *
  * @module tx/view/schema-sqlite
  */
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 6;
 
 const TABLES = [
   `CREATE TABLE cs_line (
@@ -69,6 +86,17 @@ const TABLES = [
     in_current INTEGER NOT NULL DEFAULT 0,
     UNIQUE (line_id, code)
   )`,
+  'CREATE INDEX code_code ON code (code)',
+  "CREATE VIRTUAL TABLE code_text USING fts5(display, content='code', content_rowid='code_id', tokenize='unicode61 remove_diacritics 2')",
+  'CREATE TRIGGER code_text_insert AFTER INSERT ON code BEGIN INSERT INTO code_text (rowid, display) VALUES (new.code_id, new.display); END',
+  "CREATE TRIGGER code_text_delete AFTER DELETE ON code BEGIN INSERT INTO code_text (code_text, rowid, display) VALUES ('delete', old.code_id, old.display); END",
+  // (a version's load sets every code's display again: only the ones that change are indexed again)
+  `CREATE TRIGGER code_text_update AFTER UPDATE OF display ON code WHEN old.display IS NOT new.display BEGIN
+    INSERT INTO code_text (code_text, rowid, display) VALUES ('delete', old.code_id, old.display);
+    INSERT INTO code_text (rowid, display) VALUES (new.code_id, new.display);
+  END`,
+  // (line: 'L' and the code system's line_id, a word of its own, so a search can be kept to one code system)
+  "CREATE VIRTUAL TABLE designation_text USING fts5(term, line, code_id UNINDEXED, version_id UNINDEXED, tokenize='unicode61 remove_diacritics 2')",
   `CREATE TABLE code_version (
     version_id INTEGER NOT NULL,
     code_id INTEGER NOT NULL,
@@ -311,6 +339,48 @@ const TABLES = [
   )`
 ];
 
+// the tables a version added to the one before it, and nothing else changed
+const ADDED = { 5: [
+  `CREATE TABLE value_set (
+    vs_id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    version TEXT NOT NULL DEFAULT '',
+    res_id TEXT NULL,
+    name TEXT COLLATE NOCASE NULL,
+    title TEXT COLLATE NOCASE NULL,
+    status TEXT NULL,
+    publisher TEXT NULL,
+    description TEXT NULL,
+    source TEXT NULL,
+    sync_key TEXT NOT NULL
+  )`,
+  `CREATE TABLE vs_system (
+    vs_id INTEGER NOT NULL,
+    uri TEXT NOT NULL,
+    PRIMARY KEY (vs_id, uri)
+  ) WITHOUT ROWID`,
+  'CREATE INDEX vs_system_uri ON vs_system (uri, vs_id)',
+  `CREATE TABLE vs_import (
+    vs_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    PRIMARY KEY (vs_id, url)
+  ) WITHOUT ROWID`,
+  'CREATE INDEX vs_import_url ON vs_import (url, vs_id)',
+  `CREATE TABLE vs_closure (
+    vs_id INTEGER NOT NULL,
+    uses_id INTEGER NOT NULL,
+    PRIMARY KEY (vs_id, uses_id)
+  ) WITHOUT ROWID`,
+  'CREATE INDEX vs_closure_uses ON vs_closure (uses_id, vs_id)'
+], 6: [
+  // the full text indexes' vocabularies: how many rows have each word (cs-store.js rankOrder). They
+  // read the indexes: they hold nothing of their own
+  "CREATE VIRTUAL TABLE code_text_vocab USING fts5vocab('code_text', 'row')",
+  "CREATE VIRTUAL TABLE designation_text_vocab USING fts5vocab('designation_text', 'row')"
+] };
+// the oldest version that ADDED brings up to this one
+const OLDEST_ADDED_TO = 4;
+
 /**
  * Make the tables, in a database that has none or has another version's (which are dropped: the
  * content is built again from what it is a copy of)
@@ -321,16 +391,33 @@ async function migrate(db) {
   return db.write(async (q) => {
     await q.run('CREATE TABLE IF NOT EXISTS schema_info (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)');
     const row = await q.get('SELECT version FROM schema_info WHERE id = 1');
-    if (row && Number(row.version) === SCHEMA_VERSION) {
+    const setVersion = () => q.run('INSERT INTO schema_info (id, version) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET version = excluded.version', [SCHEMA_VERSION]);
+    const version = row ? Number(row.version) : null;
+    if (version === SCHEMA_VERSION) {
       return false;
     }
-    for (const t of await q.all("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' AND name <> 'schema_info'")) {
-      await q.run(`DROP ${t.type === 'table' ? 'TABLE' : 'INDEX'} IF EXISTS "${t.name.replace(/"/g, '""')}"`);
+    if (Number.isInteger(version) && version >= OLDEST_ADDED_TO && version < SCHEMA_VERSION) {
+      for (let v = version + 1; v <= SCHEMA_VERSION; v++) {
+        for (const sql of ADDED[v]) {
+          await q.run(sql);
+        }
+      }
+      await setVersion();
+      return false;
     }
-    for (const sql of TABLES) {
+    const made = () => q.all("SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' AND name <> 'schema_info'");
+    const drop = (t) => q.run(`DROP ${t.type === 'table' ? 'TABLE' : 'INDEX'} IF EXISTS "${t.name.replace(/"/g, '""')}"`);
+    // the virtual tables first: each takes the tables it keeps its index in with it, which can't be dropped themselves
+    for (const t of (await made()).filter(x => String(x.sql || '').startsWith('CREATE VIRTUAL'))) {
+      await drop(t);
+    }
+    for (const t of await made()) {
+      await drop(t);
+    }
+    for (const sql of [...TABLES, ...Object.keys(ADDED).sort((a, b) => a - b).flatMap(v => ADDED[v])]) {
       await q.run(sql);
     }
-    await q.run('INSERT INTO schema_info (id, version) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET version = excluded.version', [SCHEMA_VERSION]);
+    await setVersion();
     return true;
   });
 }

@@ -25,6 +25,8 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { VIEW_SEGMENT } = require('./view/browser');
+// what a request to the terminology browser's pages (modules.tx.view) is counted as, in the statistics
+const BROWSE_OPERATION = 'browse';
 const fs = require('fs');
 const Logger = require('../library/server/logger');
 const { addPreBodyCheck } = require('../library/server/pre-body');
@@ -731,6 +733,9 @@ class TXModule {
     // server that does not publish its library source shows no link to it.
     txHtml.setPublishLibrarySource(config.publishLibrarySource === true);
     txHtml.setSyndicationFeed(!!(config.syndication && config.syndication.enabled));
+    // (a tx-worker has no view of its own, but the master does, and the launcher sends /browse there)
+    const viewAt = TXModule.viewEndpointPath({ ...config, clusterRole: null });
+    txHtml.setBrowsePath(viewAt === null ? null : `${viewAt}/${VIEW_SEGMENT}`);
 
     // Validate config
     if (!config.librarySource) {
@@ -926,8 +931,16 @@ class TXModule {
       throw new Error(`modules.tx.view.endpoint is ${endpoint.path}, a FHIR ${endpoint.fhirVersion} endpoint: it must be an R5 one`);
     }
     const { TxContentBrowser } = require('./view/browser');
-    const view = new TxContentBrowser(this.log);
-    await view.start({ endpoint: trim(endpoint.path), file: settings.file, maxClosurePerConcept: settings.maxClosurePerConcept }, () => endpoint.provider || null);
+    // (its requests are counted as the endpoint's, under their own name: the daily report says how many)
+    const view = new TxContentBrowser(this.log, (ms) => this.countRequest(trim(endpoint.path), BROWSE_OPERATION, ms));
+    try {
+      await view.start({ endpoint: trim(endpoint.path), file: settings.file, maxClosurePerConcept: settings.maxClosurePerConcept }, () => endpoint.provider || null);
+    } catch (e) {
+      // (its database can't be opened: the terminology server runs without its browser)
+      this.log.error(`The view of ${endpoint.path}'s content could not be started: ${e.message}`);
+      await view.shutdown().catch(() => {});
+      return;
+    }
     // (the endpoint's own router hands <endpoint>/browse to it: setupEndpoint)
     this.view = view;
     this.viewEndpoint = endpoint;
@@ -2589,8 +2602,15 @@ class TXModule {
       return null;
     }
     const counts = this.stats.countsSince(since, now);
+    // the terminology browser's pages (modules.tx.view) are said on their own, not among the requests
+    const browsed = counts.operations[BROWSE_OPERATION] || 0;
+    const browser = browsed ? `The terminology browser had ${browsed.toLocaleString('en-US')} hit${browsed === 1 ? '' : 's'}.` : '';
+    if (browsed) {
+      counts.total -= browsed;
+      delete counts.operations[BROWSE_OPERATION];
+    }
     if (counts.total === 0) {
-      return 'No requests were served.';
+      return browser ? `No requests were served. ${browser}` : 'No requests were served.';
     }
     // the FHIR operations first, busiest first, then the rest (pages, metadata, reads)
     const names = Object.keys(counts.operations).sort((a, b) => {
@@ -2601,7 +2621,7 @@ class TXModule {
     const list = names.map(n => `${n} ${counts.operations[n].toLocaleString('en-US')}`).join(', ');
     const endpoints = Object.keys(counts.endpoints).filter(e => e).length;
     const where = endpoints > 1 ? ` over ${plural(endpoints, 'endpoint')}` : '';
-    return `${counts.total.toLocaleString('en-US')} requests were served${where}: ${list}.`;
+    return `${counts.total.toLocaleString('en-US')} requests were served${where}: ${list}.${browser ? ' ' + browser : ''}`;
   }
 
   /**

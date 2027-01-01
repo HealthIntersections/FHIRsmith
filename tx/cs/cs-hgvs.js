@@ -330,6 +330,12 @@ class HGVSServices extends CodeSystemProvider {
     return { known: answers ? answers.validCodes() : [], current: 0 };
   }
 
+  /** The codes found valid grow while the version stays as it is: how many there are */
+  async indexKey() {
+    const answers = this.factory ? this.factory.answers : null;
+    return answers ? String(answers.counts().valid) : null;
+  }
+
   async nextContext(iteratorContext) {
     if (iteratorContext.known) {
       return iteratorContext.current < iteratorContext.known.length ? new HGVSCode(iteratorContext.known[iteratorContext.current++]) : null;

@@ -13,15 +13,24 @@
  *                 concept maps it defines
  *   codesystem    a code system's rows (cs-content.js extractVersion's shape); a big one's
  *                 concepts and edges come first, in parts (part), and it says so (parts)
- *   conceptmap    a concept map's rows (cm-content.js extractMap's shape)
+ *   conceptmap    a concept map's rows (cm-content.js extractMap's shape); a big one's elements
+ *                 come first, in parts (mappart: for a group), and it says so (parts)
  *   dropVersion, dropMap
  *   finish        the maps' scopes brought up to date with the code systems now held
+ *   valueSetInventory, valueSets (some value sets' rows: vs-content.js extractValueSet's, each
+ *                 with its key, written together), valueSetsFinish (those that went are taken
+ *                 out, and the closure of the imports is worked out again)
  *
  * A message is { id, op, ... }; the answer { id, result } or { id, error }. { progress } says what
  * a long one is doing.
  *
  * sync_key is written last, once everything from the source is in: whatever has none when the
  * thread starts was never finished, and is taken out.
+ *
+ * The thread says it is open as soon as it has the database: the server's start-up waits for
+ * that, and no longer. Making the tables (or dropping another version's) and taking out what was
+ * never finished (a SNOMED CT edition: minutes) come after, before the first thing it is asked;
+ * if they fail, everything it is asked fails, with why.
  *
  * @module tx/view/view-worker
  */
@@ -31,14 +40,18 @@ const { MappingsSqliteDatabase } = require('./db-sqlite');
 const { migrate } = require('./schema-sqlite');
 const { CodeSystemStore } = require('./cs-store');
 const { ConceptMapStore } = require('./cm-store');
+const { ValueSetStore } = require('./vs-store');
 const { contentSource } = require('./cs-content');
 const { v2Source } = require('./cs-v2');
 
 let db;
 let store;
 let maps;
+let valueSets;
 // the concepts and edges of the code system that is being sent in parts
 let parts = { concepts: [], edges: [] };
+// the elements, by group, of the concept map that is being sent in parts
+let mapParts = [];
 
 const progress = async (text) => parentPort.postMessage({ progress: text });
 
@@ -102,7 +115,21 @@ const OPS = {
     return { concepts: r.concepts };
   },
 
+  async mappart(m) {
+    const list = mapParts[m.group] || (mapParts[m.group] = []);
+    for (const e of m.elements) {
+      list.push(e);
+    }
+  },
+
   async conceptmap(m) {
+    const sent = mapParts;
+    mapParts = [];
+    if (m.parts) {
+      m.content.groups.forEach((g, i) => {
+        g.elements = sent[i] || [];
+      });
+    }
     const r = await maps.loadMap(m.content, { progress });
     await setKey('concept_map', 'map_id', r.mapId, m.key);
     return { elements: r.elements };
@@ -120,17 +147,36 @@ const OPS = {
     return { scopes: await maps.refreshAllScopes() };
   },
 
+  async valueSetInventory() {
+    return valueSets.inventory();
+  },
+
+  async valueSets(m) {
+    await valueSets.save(m.rows);
+  },
+
+  async valueSetsFinish(m) {
+    await valueSets.drop(m.drop || []);
+    return valueSets.buildClosure();
+  },
+
   async close() {
-    await db.close();
+    if (db) {
+      await db.close();
+    }
   }
 };
 
-async function start() {
+async function open() {
   db = new MappingsSqliteDatabase(workerData.file);
   await db.open();
+}
+
+async function prepare() {
   await migrate(db);
   store = new CodeSystemStore(db, { maxClosurePerConcept: workerData.maxClosurePerConcept });
   maps = new ConceptMapStore(db);
+  valueSets = new ValueSetStore(db);
   // what was being built when the server last stopped
   const unfinished = await db.read(async q => ({
     versions: await q.all('SELECT version_id FROM cs_version WHERE sync_key IS NULL'),
@@ -144,7 +190,13 @@ async function start() {
   }
 }
 
-let queue = start().then(() => parentPort.postMessage({ open: true }), (e) => parentPort.postMessage({ open: false, error: e.message }));
+// the tables made and the unfinished taken out: what every operation waits for (null: not open)
+let prepared = null;
+let queue = open().then(() => {
+  parentPort.postMessage({ open: true });
+  prepared = prepare();
+  prepared.catch(() => {}); // (said by each operation)
+}, (e) => parentPort.postMessage({ open: false, error: e.message }));
 
 parentPort.on('message', (m) => {
   queue = queue.then(async () => {
@@ -152,6 +204,12 @@ parentPort.on('message', (m) => {
       const op = OPS[m.op];
       if (!op) {
         throw new Error(`Unknown operation ${m.op}`);
+      }
+      if (m.op !== 'close') {
+        if (!prepared) {
+          throw new Error('The view\'s database is not open');
+        }
+        await prepared;
       }
       parentPort.postMessage({ id: m.id, result: (await op(m)) || null });
     } catch (e) {
