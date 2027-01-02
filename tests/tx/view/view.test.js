@@ -530,7 +530,7 @@ describe('the view: value sets', () => {
     expect([top.uses, top.used_by]).toEqual([2, 0]);
     expect((await store.detail(await id('leaf'))).maps.map(m => [m.url, m.side])).toEqual([['http://example.org/scoped', 'source']]);
     // (by the code systems that are held: the others have no page to say it on)
-    expect([...await store.systemCounts()]).toEqual([[(await b.store.lines()).find(l => l.uri === 'http://example.org/res').line_id, 4]]);
+    expect([...await store.systemCounts()]).toEqual([[(await b.store.lines()).find(l => l.uri === 'http://example.org/res').line_id, { total: 4, named: 0 }]]);
   });
 
   test('the pages: the list and its filters, a value set, and the links to them from code systems and concept maps', async () => {
@@ -677,7 +677,12 @@ describe('the view: value sets', () => {
       await store.save(sets);
       await store.buildClosure();
       const counts = await store.systemCounts();
-      expect([counts.get(lines[INT]), counts.get(lines[AU]), counts.get(lines[US]), counts.get(lines['http://loinc.org'])]).toEqual([3, 5, 3, 1]);
+      // (named: by a version of the edition; the rest name SNOMED CT with no version, which is any edition)
+      expect([counts.get(lines[INT]), counts.get(lines[AU]), counts.get(lines[US]), counts.get(lines['http://loinc.org'])]).toEqual([
+        { total: 3, named: 1 }, { total: 5, named: 3 }, { total: 3, named: 2 }, { total: 1, named: 0 }]);
+      expect(urls(await store.list({ system: SCT, edition: AU, named: true })).sort()).toEqual(['au', 'au-dated', 'over-au']);
+      expect(urls(await store.list({ system: SCT, edition: US, named: true })).sort()).toEqual(['both', 'expanded-us']);
+      expect(urls(await store.list({ system: SCT, named: true })).length).toBe(7);
       const names = async (options) => urls(await store.list(options)).sort();
       expect(await names({ system: SCT })).toEqual(['any', 'au', 'au-dated', 'both', 'expanded-us', 'int', 'over-au']);
       expect(await names({ system: SCT, edition: AU })).toEqual(['any', 'au', 'au-dated', 'both', 'over-au']);
@@ -698,7 +703,11 @@ describe('the view: value sets', () => {
       // the links from an edition's code system say which edition
       const held = new Map([[SCT, [{ line_id: lines[INT], uri: SCT, edition: INT, title: 'International' }, { line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }]]]);
       expect(pages.homePage([{ line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }], { isManagerOf: () => false, valueSets: counts }))
-        .toContain(`<a href="/mappings/vs?system=http%3A%2F%2Fsnomed.info%2Fsct&amp;edition=${AU}">5</a>`);
+        .toContain(`<a href="/mappings/vs?system=http%3A%2F%2Fsnomed.info%2Fsct&amp;edition=${AU}">5</a> <span class="mappings-hint" title="Value sets that depend on a version of this edition; ` +
+          `the rest name SNOMED CT without a version, which is any edition">(<a href="/mappings/vs?system=http%3A%2F%2Fsnomed.info%2Fsct&amp;edition=${AU}&amp;named=1">3</a> by version)</span></td>`);
+      expect(pages.homePage([{ line_id: 9, uri: SCT, edition: '31000003106' }], { isManagerOf: () => false, valueSets: new Map([[9, { total: 2, named: 0 }]]) })).toContain('>2</a> <span class="mappings-hint"');
+      expect(pages.homePage([{ line_id: 9, uri: SCT, edition: '31000003106' }], { isManagerOf: () => false, valueSets: new Map([[9, { total: 2, named: 0 }]]) })).toContain('(none by version)');
+      expect(pages.valueSetsPage(await store.list({ system: SCT, edition: AU, named: true }), { system: SCT, edition: AU, named: true, lines: held })).toContain('name a version of this edition');
       const listed = pages.valueSetsPage(await store.list({ system: SCT, edition: AU }), { system: SCT, edition: AU, lines: held });
       expect(listed).toContain(`depend on <a href="/mappings/cs/${lines[AU]}" title="http://snomed.info/sct">Australian</a>`);
       expect(listed).toContain(`<input type="hidden" name="edition" value="${AU}">`);
@@ -891,7 +900,7 @@ describe('the view: value sets', () => {
     expect(urls(await store.list({ system: 'http://example.org/res' }))).toEqual(['expanded']);
     // (the counts the code system list shows are worked out again)
     const resLine = (await b.store.lines()).find(l => l.uri === 'http://example.org/res').line_id;
-    expect((await b.valueSetCounts()).get(resLine)).toBe(1);
+    expect((await b.valueSetCounts()).get(resLine)).toEqual({ total: 1, named: 0 });
     // a provider that can't be read: it is said, and nothing is taken out
     provider.valueSetProviders[0].scanAllValueSets = async () => { throw new Error('database is closed'); };
     signature = 'c';

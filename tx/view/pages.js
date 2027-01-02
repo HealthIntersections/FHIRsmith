@@ -137,7 +137,7 @@ function homePage(lines, { canUpload, isManagerOf, valueSets = null }) {
       h += `<tr data-filter-text="${escape(l.uri)}"><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td>${contractedUrl(l.uri)}</td>` +
         `<td>${lineVersions(l).map(contractedVersion).join(', ')}</td><td>${escape(lineContent(l))}</td>` +
         (l.concept_count === null || l.concept_count === undefined ? '<td data-sort=""></td>' : `<td data-sort="${Number(l.concept_count)}">${Number(l.concept_count).toLocaleString()}</td>`) +
-        mapCountCells(l) + (valueSets ? valueSetCountCell(l, valueSets.get(l.line_id) || 0) : '') +
+        mapCountCells(l) + (valueSets ? valueSetCountCell(l, valueSets.get(l.line_id) || null) : '') +
         (manages ? `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td>` : '') + '</tr>';
     }
     h += '</table>';
@@ -173,10 +173,27 @@ function lineVersions(l) {
   return Array.isArray(l.versions) && l.versions.length ? l.versions : (l.current_version ? [l.current_version] : []);
 }
 
-/** How many value sets depend on a code system (the home page): the list of them */
-function valueSetCountCell(l, n) {
-  return n ? `<td data-sort="${n}" title="Value sets that name this code system, or include a value set that does"><a href="${escape(vsUrl({ system: l.uri, edition: l.edition }))}">${n.toLocaleString()}</a></td>`
-    : '<td data-sort="0"></td>';
+/**
+ * How many value sets depend on a code system (the home page): the list of them. An edition of
+ * SNOMED CT also says how many of them name a version of it: the rest name SNOMED CT without a
+ * version, and so depend on every edition, meant for it or not
+ * @param {Object} l - the line
+ * @param {{total: number, named: number}|null} counts
+ */
+function valueSetCountCell(l, counts) {
+  const n = counts ? counts.total : 0;
+  return n ? `<td data-sort="${n}" title="Value sets that name this code system, or include a value set that does"><a href="${escape(vsUrl({ system: l.uri, edition: l.edition }))}">${n.toLocaleString()}</a>` +
+    `${editionNamed(l, counts)}</td>` : '<td data-sort="0"></td>';
+}
+
+/** Of the value sets that depend on an edition of SNOMED CT, how many do so by a version of it (nothing for another code system) */
+function editionNamed(l, counts) {
+  if (!l.edition || !counts) {
+    return '';
+  }
+  const named = Number(counts.named || 0);
+  const title = 'Value sets that depend on a version of this edition; the rest name SNOMED CT without a version, which is any edition';
+  return ` <span class="mappings-hint" title="${title}">(${named ? `<a href="${escape(vsUrl({ system: l.uri, edition: l.edition, named: 1 }))}">${named.toLocaleString()}</a>` : 'none'} by version)</span>`;
 }
 
 /**
@@ -423,12 +440,12 @@ const LIST_SYSTEMS = 4;
  * @param {Map<string, Object[]>} options.lines
  * @param {string} [options.endpoint] - the tx endpoint's path
  */
-function valueSetsPage(result, { q = '', system = '', edition = '', uses = null, usedBy = null, lines, endpoint = null }) {
-  const params = { q, system, edition, uses: uses ? uses.vs_id : '', usedby: usedBy ? usedBy.vs_id : '' };
+function valueSetsPage(result, { q = '', system = '', edition = '', named = false, uses = null, usedBy = null, lines, endpoint = null }) {
+  const params = { q, system, edition, named: named && edition ? 1 : '', uses: uses ? uses.vs_id : '', usedby: usedBy ? usedBy.vs_id : '' };
   let h = '<p>The value sets, each with the code systems it takes its codes from: choose one to see what it depends on and what depends on it.</p>';
   const filters = [];
   if (system) {
-    filters.push(`depend on ${systemLink(system, lines, edition)} <span class="mappings-hint">name it${edition ? ' (this edition, or no version of it)' : ''}, or include a value set that does</span>`);
+    filters.push(`depend on ${systemLink(system, lines, edition)} <span class="mappings-hint">name ${named && edition ? 'a version of this edition' : `it${edition ? ' (this edition, or no version of it)' : ''}`}, or include a value set that does</span>`);
   }
   if (uses) {
     filters.push(`depend on <a href="${BASE}/vs/${uses.vs_id}">${escape(vsLabel(uses))}</a> <span class="mappings-hint">include it, or a value set that does</span>`);
@@ -440,7 +457,7 @@ function valueSetsPage(result, { q = '', system = '', edition = '', uses = null,
     h += `<p class="mappings-filter">The value sets that ${filters.join(' and that ')} &middot; <a href="${BASE}/vs">all value sets</a></p>`;
   }
   h += `<form class="mappings-table-filter" method="get" action="${BASE}/vs">` +
-    ['system', 'edition', 'uses', 'usedby'].filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${escape(String(params[k]))}">`).join('') +
+    ['system', 'edition', 'named', 'uses', 'usedby'].filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${escape(String(params[k]))}">`).join('') +
     `<input type="search" name="q" class="form-control input-sm" placeholder="Filter: words of the name, title, URL or source; -word: without it" aria-label="Filter the list" value="${escape(q)}"> ` +
     '<button class="btn btn-default btn-sm" type="submit">Filter</button> ' +
     `<span class="mappings-hint">${Number(result.total).toLocaleString()} value set${result.total === 1 ? '' : 's'}</span></form>`;
@@ -1001,9 +1018,9 @@ function browserHeading(line, versions, { q, all, version, code, focus, axis, ca
   if (canManage) {
     h += ` &nbsp; <a href="${BASE}/cs/${line.line_id}/settings">Manage</a>`;
   }
-  if (valueSets) {
+  if (valueSets && valueSets.total) {
     h += ` &nbsp; <a href="${escape(vsUrl({ system: line.uri, edition: line.edition }))}" title="Value sets that name this code system, or include a value set that does">` +
-      `${Number(valueSets).toLocaleString()} value set${valueSets === 1 ? '' : 's'}</a>`;
+      `${Number(valueSets.total).toLocaleString()} value set${valueSets.total === 1 ? '' : 's'}</a>${editionNamed(line, valueSets)}`;
   }
   h += '</span>';
   h += `<form class="form-inline mappings-version" method="get" action="${BASE}/cs/${line.line_id}">` +

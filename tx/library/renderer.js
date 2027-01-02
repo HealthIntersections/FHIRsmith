@@ -2290,7 +2290,7 @@ class Renderer {
   async renderWarningsForStatus(x, name, warnings) {
     const wl = warnings.filter(item => item.name == 'warning-'+name);
     if (wl && wl.length > 0) {
-      x.para().tx(`This ValueSet depends on the following ${name} ValueSets: `);
+      x.para().tx(`This expansion depends on the following ${name} ValueSets: `);
       let ul = x.ul();
       for (const w of wl) {
         const linkinfo = await this.linkResolver.resolveURL(this.opContext, getValuePrimitive(w));
@@ -2304,7 +2304,7 @@ class Renderer {
   }
 
   async renderUsed(x, list) {
-    x.para().tx(`This ValueSet depends on the following items:`);
+    x.para().tx(`This expansion depends on the following items:`);
     let ul = x.ul();
     await this.renderUsedForType(ul, 'codesystem', 'CodeSystem', list);
     await this.renderUsedForType(ul, 'valueset', 'ValueSet', list);

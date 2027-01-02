@@ -116,9 +116,9 @@ class TerminologyBrowser {
   }
 
   /**
-   * How many value sets depend on each code system, by its line; null where there are no value
-   * sets to browse (the mappings module)
-   * @returns {Promise<Map<number, number>|null>}
+   * How many value sets depend on each code system, by its line (vs-store.js systemCounts); null
+   * where there are no value sets to browse (the mappings module)
+   * @returns {Promise<Map<number, {total: number, named: number}>|null>}
    */
   async valueSetCounts() {
     return null;
@@ -295,7 +295,7 @@ class TerminologyBrowser {
       resultsHtml: await this.resultsHtml(line, s, searched, user),
       detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' : this.pages.detailFragment(detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
     }), { contextLink: this.navFor(user), heading: this.pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri),
-      valueSets: valueSets ? valueSets.get(line.line_id) || 0 : null }) });
+      valueSets: valueSets ? valueSets.get(line.line_id) || null : null }) });
   }
 
   /**
@@ -746,18 +746,18 @@ class TxContentBrowser extends TerminologyBrowser {
 
   /**
    * The value sets: ?q= words of the name, title, URL or source (-word: without it); ?system=<code system URL>: those that
-   * depend on it (&edition=<module id>: on that edition of SNOMED CT); ?uses=<value set>: those that depend on it; ?usedby=<value set>: those it
+   * depend on it (&edition=<module id>: on that edition of SNOMED CT; &named=1: by a version of it); ?uses=<value set>: those that depend on it; ?usedby=<value set>: those it
    * depends on (each at any depth of inclusion); ?offset=
    */
   async valueSetsList(req, res) {
     const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
     const number = (v) => (typeof v === 'string' && v.length <= 15 && /^\d+$/.test(v) ? Number(v) : 0);
-    const named = {};
+    const sets = {};
     for (const name of ['uses', 'usedby']) {
-      named[name] = null;
+      sets[name] = null;
       if (req.query[name] !== undefined) {
-        named[name] = number(req.query[name]) ? await this.valueSets.valueSet(number(req.query[name])) : null;
-        if (!named[name]) {
+        sets[name] = number(req.query[name]) ? await this.valueSets.valueSet(number(req.query[name])) : null;
+        if (!sets[name]) {
           return this.sendError(res, 404, 'No such value set');
         }
       }
@@ -765,9 +765,10 @@ class TxContentBrowser extends TerminologyBrowser {
     const q = text(req.query.q, 200);
     const system = text(req.query.system, 1024);
     const edition = system && number(req.query.edition) ? text(req.query.edition, 32) : '';
-    const result = await this.valueSets.list({ q, prefixes: this.pages.contractionPrefixes, system, edition, uses: named.uses ? named.uses.vs_id : null, usedBy: named.usedby ? named.usedby.vs_id : null,
+    const named = !!edition && req.query.named === '1';
+    const result = await this.valueSets.list({ q, prefixes: this.pages.contractionPrefixes, system, edition, named, uses: sets.uses ? sets.uses.vs_id : null, usedBy: sets.usedby ? sets.usedby.vs_id : null,
       offset: number(req.query.offset) });
-    this.render(res, 'Value Sets', this.pages.valueSetsPage(result, { q, system, edition, uses: named.uses, usedBy: named.usedby, lines: await this.linesByUri(), endpoint: this.endpoint }));
+    this.render(res, 'Value Sets', this.pages.valueSetsPage(result, { q, system, edition, named, uses: sets.uses, usedBy: sets.usedby, lines: await this.linesByUri(), endpoint: this.endpoint }));
   }
 
   async valueSetPage(req, res) {

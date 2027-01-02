@@ -37,8 +37,10 @@ const marks = (list) => list.map(() => '?').join(',');
 // (with an edition, of SNOMED CT: those that name that edition's version, or no version at all,
 // which is any edition)
 const NAMES_SYSTEM = "s.uri = ? AND (? = '' OR s.edition = '' OR s.edition = ?)";
-const USES_SYSTEM = `(SELECT s.vs_id FROM vs_system s WHERE ${NAMES_SYSTEM}
-  UNION SELECT c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id WHERE ${NAMES_SYSTEM})`;
+// (named: only those that name that edition's version)
+const NAMES_EDITION = 's.uri = ? AND s.edition = ?';
+const uses = (names) => `(SELECT s.vs_id FROM vs_system s WHERE ${names}
+  UNION SELECT c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id WHERE ${names})`;
 
 /** The SNOMED CT edition a value set names, by the version it names SNOMED CT at ('': any, or not SNOMED CT) */
 function editionOf(uri, version) {
@@ -161,6 +163,7 @@ class ValueSetStore {
    *   or import (at any depth) a value set that does
    * @param {string} [options.edition] - with system, SNOMED CT: only those that depend on this
    *   edition (its module id): that name a version of it, or name SNOMED CT without a version
+   * @param {boolean} [options.named] - with edition: only those that name a version of it
    * @param {number} [options.uses] - only those that depend on this value set (at any depth)
    * @param {number} [options.usedBy] - only those this value set depends on (at any depth)
    * @param {number} [options.offset]
@@ -190,9 +193,14 @@ class ValueSetStore {
       args.push(...params);
     }
     if (options.system) {
-      where.push(`v.vs_id IN ${USES_SYSTEM}`);
       const edition = options.edition || '';
-      args.push(options.system, edition, edition, options.system, edition, edition);
+      if (edition && options.named) {
+        where.push(`v.vs_id IN ${uses(NAMES_EDITION)}`);
+        args.push(options.system, edition, options.system, edition);
+      } else {
+        where.push(`v.vs_id IN ${uses(NAMES_SYSTEM)}`);
+        args.push(options.system, edition, edition, options.system, edition, edition);
+      }
     }
     if (options.uses) {
       where.push('v.vs_id IN (SELECT c.vs_id FROM vs_closure c WHERE c.uses_id = ?)');
@@ -272,14 +280,17 @@ class ValueSetStore {
    * How many value sets depend on each code system held here (name it, or import at any depth
    * one that does). SNOMED CT is held an edition at a time: a value set that names a version of
    * SNOMED CT depends on that version's edition, and one that names no version on every edition
-   * @returns {Promise<Map<number, number>>} by the code system's line
+   * @returns {Promise<Map<number, {total: number, named: number}>>} by the code system's line.
+   *   named: how many of them depend on it by a version of that edition, not by SNOMED CT with
+   *   no version (0 for a code system that isn't an edition of SNOMED CT)
    */
   async systemCounts() {
-    const rows = await this.db.read(q => q.all(`SELECT l.line_id, COUNT(DISTINCT x.vs_id) AS n FROM cs_line l JOIN (
+    const rows = await this.db.read(q => q.all(`SELECT l.line_id, COUNT(DISTINCT x.vs_id) AS n,
+        COUNT(DISTINCT CASE WHEN x.edition <> '' THEN x.vs_id END) AS named FROM cs_line l JOIN (
         SELECT s.uri, s.edition, s.vs_id FROM vs_system s
         UNION SELECT s.uri, s.edition, c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id) x
         ON x.uri = l.uri AND (x.edition = '' OR x.edition = l.edition) GROUP BY l.line_id`));
-    return new Map(rows.map(r => [r.line_id, Number(r.n)]));
+    return new Map(rows.map(r => [r.line_id, { total: Number(r.n), named: Number(r.named) }]));
   }
 }
 

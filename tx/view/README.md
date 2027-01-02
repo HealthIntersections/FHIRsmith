@@ -40,6 +40,12 @@ SNOMED CT is held an edition at a time, and a value set depends on an edition by
 names SNOMED CT at (`compose.include.version`, or an expansion's): the edition of that version,
 or every edition when it names no version. So the editions' counts differ, and each edition's
 links list its own.
+Most value sets name SNOMED CT without a version, so most of an edition's count is value sets
+that were not written for it. An edition's count therefore also says how many depend on it by a
+version of it ("by version", linked to them: `&named=1`).
+
+A concept map is different: a group that names SNOMED CT without a version is taken to be the
+International Edition's (or the only edition held), not every edition's.
 
 The view holds one row a value set URL: the version the server gives when asked for the URL
 alone, from the first provider that has it. It holds what a value set is known by and what its
