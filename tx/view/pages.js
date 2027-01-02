@@ -132,12 +132,12 @@ function homePage(lines, { canUpload, isManagerOf, valueSets = null }) {
   if (!lines.length) {
     h += '<p><i>No code systems have been loaded yet.</i></p>';
   } else {
-    h += `<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps</th>${valueSets ? '<th>Value sets</th>' : ''}${manages ? '<th data-nosort></th>' : ''}</tr>`;
+    h += `<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps from</th><th>Maps to</th><th>Maps both</th>${valueSets ? '<th>Value sets</th>' : ''}${manages ? '<th data-nosort></th>' : ''}</tr>`;
     for (const l of lines) {
       h += `<tr data-filter-text="${escape(l.uri)}"><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td>${contractedUrl(l.uri)}</td>` +
         `<td>${lineVersions(l).map(contractedVersion).join(', ')}</td><td>${escape(lineContent(l))}</td>` +
         (l.concept_count === null || l.concept_count === undefined ? '<td data-sort=""></td>' : `<td data-sort="${Number(l.concept_count)}">${Number(l.concept_count).toLocaleString()}</td>`) +
-        mapCountCell(l) + (valueSets ? valueSetCountCell(l, valueSets.get(l.line_id) || 0) : '') +
+        mapCountCells(l) + (valueSets ? valueSetCountCell(l, valueSets.get(l.line_id) || 0) : '') +
         (manages ? `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td>` : '') + '</tr>';
     }
     h += '</table>';
@@ -179,31 +179,22 @@ function valueSetCountCell(l, n) {
     : '<td data-sort="0"></td>';
 }
 
-/** How many concept maps go from and to a code system (the home page) */
-function mapCountCell(l) {
+/**
+ * How many concept maps go from a code system, to it, and both ways (the home page): a column
+ * each, so the list sorts by any of them. A map that goes both ways is in all three. Each links
+ * to the maps (both: to all of the code system's maps); nothing where there are none
+ */
+function mapCountCells(l) {
   const n = Number(l.map_count || 0);
-  if (!n) {
-    return '<td data-sort="0"></td>';
-  }
-  const url = (side) => `${BASE}/maps?cs=${l.line_id}${side ? `&amp;side=${side}` : ''}`;
   const from = Number(l.maps_from || 0);
   const to = Number(l.maps_to || 0);
-  // (a map that goes both from it and to it is in both counts, and once in the total; none of the three is said when it is 0)
-  const both = from + to - n;
+  const both = Math.max(from + to - n, 0);
+  const url = (side) => `${BASE}/maps?cs=${l.line_id}${side ? `&amp;side=${side}` : ''}`;
   const maps = (k) => `concept map${k === 1 ? '' : 's'}`;
-  const parts = [];
-  if (from) {
-    parts.push(`<a href="${url('source')}" title="${from.toLocaleString()} ${maps(from)} from this code system">from: ${from.toLocaleString()}</a>`);
-  }
-  if (to) {
-    parts.push(`<a href="${url('target')}" title="${to.toLocaleString()} ${maps(to)} to this code system">to: ${to.toLocaleString()}</a>`);
-  }
-  if (both > 0) {
-    parts.push(`<a href="${url(null)}" title="${both.toLocaleString()} of them ${both === 1 ? 'is' : 'are'} both from and to this code system (counted in both): ` +
-      `${n.toLocaleString()} ${maps(n)} in all">both: ${both.toLocaleString()}</a>`);
-  }
-  // (sorted by how many maps there are in all)
-  return `<td data-sort="${n}">${parts.join(', ')}</td>`;
+  const cell = (k, side, title) => (k ? `<td data-sort="${k}"><a href="${url(side)}" title="${title}">${k.toLocaleString()}</a></td>` : '<td data-sort="0"></td>');
+  return cell(from, 'source', `${from.toLocaleString()} ${maps(from)} from this code system`) +
+    cell(to, 'target', `${to.toLocaleString()} ${maps(to)} to this code system`) +
+    cell(both, null, `${both.toLocaleString()} ${maps(both)} both from and to this code system (in the other two counts as well): ${n.toLocaleString()} in all`);
 }
 
 /**

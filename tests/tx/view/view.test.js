@@ -309,7 +309,7 @@ describe('mappings: the view of the tx server\'s content', () => {
       expect(home.body).toContain('http://example.org/res');
       // one column of versions, the latest first
       // (and no column for Manage, which nobody here can)
-      expect(home.body).toContain('<th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps</th><th>Value sets</th></tr>');
+      expect(home.body).toContain('<th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps from</th><th>Maps to</th><th>Maps both</th><th>Value sets</th></tr>');
       // what its resource says of its content; a terminology file or a provider that lists its codes has it all
       const contents = Object.fromEntries((await b.store.lines()).map(l => [l.uri, [l.content, pages.lineContent(l)]]));
       expect(contents['http://example.org/res']).toEqual(['complete', 'complete']);
@@ -688,11 +688,13 @@ describe('the view: value sets', () => {
       expect((await store.list({ q: 'both' })).rows[0].systems).toEqual([SCT]);
       const id = (await store.byUrl(['http://example.org/vs/over-au'])).get('http://example.org/vs/over-au').vs_id;
       expect((await store.detail(id)).systems).toEqual([{ uri: SCT, direct: false, versions: [`${SCT}/${AU}`] }]);
-      // the maps of a code system: how many, and of them how many from it, to it, and both
+      // the maps of a code system: how many from it, to it, and both, a column each
       const cell = pages.homePage([{ line_id: 3, uri: SCT, map_count: 30, maps_from: 16, maps_to: 22 }], { isManagerOf: () => false });
-      expect(cell.replace(/<[^>]*>/g, '')).toContain('from: 16, to: 22, both: 8');
-      expect(cell).toContain('title="8 of them are both from and to this code system (counted in both): 30 concept maps in all">both: 8</a>');
-      expect(pages.homePage([{ line_id: 3, uri: SCT, map_count: 1, maps_from: 1, maps_to: 0 }], { isManagerOf: () => false }).replace(/<[^>]*>/g, '')).toContain('from: 1');
+      expect(cell).toContain('<td data-sort="16"><a href="/mappings/maps?cs=3&amp;side=source" title="16 concept maps from this code system">16</a></td>' +
+        '<td data-sort="22"><a href="/mappings/maps?cs=3&amp;side=target" title="22 concept maps to this code system">22</a></td>' +
+        '<td data-sort="8"><a href="/mappings/maps?cs=3" title="8 concept maps both from and to this code system (in the other two counts as well): 30 in all">8</a></td>');
+      expect(pages.homePage([{ line_id: 3, uri: SCT, map_count: 1, maps_from: 1, maps_to: 0 }], { isManagerOf: () => false }))
+        .toContain('title="1 concept map from this code system">1</a></td><td data-sort="0"></td><td data-sort="0"></td>');
       // the links from an edition's code system say which edition
       const held = new Map([[SCT, [{ line_id: lines[INT], uri: SCT, edition: INT, title: 'International' }, { line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }]]]);
       expect(pages.homePage([{ line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }], { isManagerOf: () => false, valueSets: counts }))
