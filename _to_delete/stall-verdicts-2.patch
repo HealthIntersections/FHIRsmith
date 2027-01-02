@@ -1,0 +1,326 @@
+diff --git a/library/monitor/slice-meter.js b/library/monitor/slice-meter.js
+index 95df7d8..a9b2c75 100644
+--- a/library/monitor/slice-meter.js
++++ b/library/monitor/slice-meter.js
+@@ -12,13 +12,20 @@
+  * no step is long: load, not a step to fix. The stall files didn't say which.
+  *
+  * Slots: [0] Date.now() when the step under way began (0: none); [1] steps ended; [2] the longest
+- * step ended, ms (the watchdog sets it to 0 when a stall begins). A step can't span a heartbeat
+- * (it holds the loop, and the heartbeat is a timer), so the watchdog takes a step that began before
+- * the last heartbeat to be over: one whose end isn't recorded (an operation's last step, or a step
+- * after some other wait) isn't taken for the one running.
++ * step ended, ms; [3] the time of the steps ended, ms; [4] garbage collection, ms; [5] the longest
++ * collection, ms; [6] collections - those written by the watchdog's observer on the main thread
++ * (gcSeen); [7]-[10] slots 1, 3, 4 and 6 as they were at the last heartbeat (atBeat), where a stall
++ * starts. The heartbeat also sets 2 and 5 to 0, unless [11] says the watchdog is reporting a stall
++ * (it sets it, and clears it when it's done). Steps and collections have to account for a stall for
++ * the watchdog to say what it was: one they don't (a sample on an empty stack, page faults) is native
++ * code or the kernel.
++ *
++ * A step can't span a heartbeat (it holds the loop, and the heartbeat is a timer), so the watchdog
++ * takes a step that began before the last heartbeat to be over: one whose end isn't recorded (an
++ * operation's last step, or a step after some other wait) isn't taken for the one running.
+  */
+ 
+-const buffer = new SharedArrayBuffer(3 * 8);
++const buffer = new SharedArrayBuffer(12 * 8);
+ const slots = new Float64Array(buffer);
+ 
+ /** a step begins: an operation starts, or runs again after a pause */
+@@ -31,6 +38,7 @@ function stepEnded(now = Date.now()) {
+   const began = slots[0];
+   if (began > 0) {
+     slots[1] += 1;
++    slots[3] += now - began;
+     if (now - began > slots[2]) {
+       slots[2] = now - began;
+     }
+@@ -38,4 +46,25 @@ function stepEnded(now = Date.now()) {
+   slots[0] = 0;
+ }
+ 
+-module.exports = { buffer, stepBegan, stepEnded };
++/** a garbage collection took ms (its entry, from a PerformanceObserver, comes after it) */
++function gcSeen(ms) {
++  slots[4] += ms;
++  slots[6] += 1;
++  if (ms > slots[5]) {
++    slots[5] = ms;
++  }
++}
++
++/** the heartbeat (on the main thread): the counts where a stall would start */
++function atBeat() {
++  slots[7] = slots[1];
++  slots[8] = slots[3];
++  slots[9] = slots[4];
++  slots[10] = slots[6];
++  if (!slots[11]) {
++    slots[2] = 0;
++    slots[5] = 0;
++  }
++}
++
++module.exports = { buffer, stepBegan, stepEnded, gcSeen, atBeat };
+diff --git a/library/monitor/stall-watchdog-worker.js b/library/monitor/stall-watchdog-worker.js
+index 5617d3b..09d32c4 100644
+--- a/library/monitor/stall-watchdog-worker.js
++++ b/library/monitor/stall-watchdog-worker.js
+@@ -17,7 +17,8 @@ const { readProcState, describeProcState } = require('./proc-state');
+ const MAX_PROC_LINES = 60;
+ 
+ const beat = new BigInt64Array(workerData.buffer);
+-// the operations' steps (slice-meter.js): [began, ended, longest ended]
++// the operations' steps and the garbage collections (slice-meter.js): [began, ended, longest ended,
++// time ended, gc time, longest gc, gcs]
+ const meter = workerData.meter ? new Float64Array(workerData.meter) : null;
+ const { thresholdMs, checkMs, dir, label, maxSamples, sampleTimeoutMs, stackExpression } = workerData;
+ // how often the heartbeat is looked at (stall-watchdog.js: as often as it is written)
+@@ -41,23 +42,46 @@ function stepAge(now, lastBeat) {
+ }
+ 
+ /**
+- * Which kind of stall it was: one step that held the loop (the longest seen at a sample, or ended
+- * in the stall, is most of the threshold), load (many steps, none of them long), or not known
++ * Which kind of stall it was (stallMs long): one step that held the loop (the longest seen at a
++ * sample, or ended in the stall, is most of the threshold), garbage collection (most of the stall),
++ * load (many steps, none of them long, that account for most of it), or not known - with how much
++ * of it garbage collection was
+  */
+-function verdictOf(s) {
++function verdictOf(s, stallMs) {
+   if (!meter) return null;
+   const ended = meter[1] - s.stepsBase;
++  const stepsMs = meter[3] - s.stepTimeBase;
+   const longestEnded = meter[2];
+   const longest = Math.max(longestEnded, ...s.samples.map((x) => x.stepMs || 0));
++  const gcMs = meter[4] - s.gcBase;
++  const gcs = meter[6] - s.gcsBase;
++  const gc = gcs > 0 ? `garbage collection ${secs(gcMs)} (${gcs}, the longest ${secs(meter[5])})` : 'no garbage collection';
++  if (gcMs >= stallMs * 0.5) {
++    return { kind: 'gc', text: `garbage collection: ${secs(gcMs)} of the ${secs(stallMs)} (${gcs} collection(s), the longest ${secs(meter[5])}) - the heap, not a step` };
++  }
+   if (longest >= thresholdMs * 0.5) {
+-    return { kind: 'step', text: `one operation's step held the loop: ${secs(longest)} without a pause (the stack shows where)` };
++    return { kind: 'step', text: `one operation's step held the loop: ${secs(longest)} without a pause (the stack shows where); ${gc}` };
+   }
+-  if (ended >= 2) {
+-    return { kind: 'load', text: `load: ${ended} operation steps ran one after another in this turn of the loop, the longest ${Math.round(longest)} ms - no one step held it` };
++  if (ended >= 2 && stepsMs + gcMs >= stallMs * 0.5) {
++    return { kind: 'load', text: `load: ${ended} operation steps ran one after another in this turn of the loop (${secs(stepsMs)}), the longest ${Math.round(longest)} ms - no one step held it; ${gc}` };
+   }
+-  return { kind: 'unknown', text: 'no operation\'s step was seen running (code outside an operation, or a step after a wait the operations don\'t record)' };
++  return { kind: 'unknown', text: `not JavaScript that was seen: the operations' steps account for ${secs(stepsMs)} of the ${secs(stallMs)}, ${gc}; ` +
++    'the rest is code outside an operation, a step after a wait the operations don\'t record, or native code or the kernel (a sample on an empty stack; see over the stall)' };
++}
++
++/** the stall is over: its verdict (after the collections' entries have come: they come after them), and the report */
++function finishStall(s) {
++  const verdict = verdictOf(s, s.until - s.since);
++  if (meter) meter[11] = 0;
++  if (verdict) write(s, 'verdict: ' + verdict.text + '\n');
++  parentPort.postMessage({ since: s.since, until: s.until, samples: s.samples, file: s.file, proc: s.proc, verdict });
+ }
+ 
++// garbage collections' entries come to the main thread's observer after the loop runs again: the
++// verdict waits this long for them
++const SETTLE_MS = 250;
++let ending = null;
++
+ function sample(done) {
+   const session = new inspector.Session();
+   let finished = false;
+@@ -86,11 +110,15 @@ function sample(done) {
+   setTimeout(() => finish(null, 'no answer from the main thread'), sampleTimeoutMs);
+ }
+ 
+-function write(text) {
++function write(s, text) {
++  if (typeof s === 'string') {
++    text = s;
++    s = stall;
++  }
+   try {
+-    fs.appendFileSync(stall.file, text);
++    fs.appendFileSync(s.file, text);
+   } catch (e) {
+-    fs.writeSync(2, 'stall watchdog: unable to write ' + stall.file + ': ' + e.message + '\n');
++    fs.writeSync(2, 'stall watchdog: unable to write ' + s.file + ': ' + e.message + '\n');
+   }
+ }
+ 
+@@ -99,6 +127,10 @@ setInterval(() => {
+   const now = Date.now();
+   const last = Number(Atomics.load(beat, 0));
+   const blocked = now - last;
++  if (ending && (now - ending.until >= SETTLE_MS || blocked >= thresholdMs)) {
++    finishStall(ending);
++    ending = null;
++  }
+   if (blocked < thresholdMs) {
+     if (stall) {
+       write('\n' + new Date(now).toISOString() + ' the event loop is running again, ' + Math.round(blocked / 1000) + 's after the heartbeat\n');
+@@ -110,9 +142,9 @@ setInterval(() => {
+         proc = describeProcState(stall.procBase, Object.assign({}, end, { state: seen.state, wchan: seen.wchan }));
+         write('over the stall: ' + proc + '\n');
+       }
+-      const verdict = verdictOf(stall);
+-      if (verdict) write('verdict: ' + verdict.text + '\n');
+-      parentPort.postMessage({ since: stall.since, until: now, samples: stall.samples, file: stall.file, proc, verdict });
++      stall.until = now;
++      stall.proc = proc;
++      ending = stall;
+       stall = null;
+     }
+     return;
+@@ -121,9 +153,10 @@ setInterval(() => {
+     const stamp = new Date(last).toISOString().replace(/[:.]/g, '-');
+     const procBase = readProcState(process.pid);
+     stall = { since: last, samples: [], file: path.join(dir, 'stall-' + label + '-' + stamp + '.txt'), next: now, procBase, procPrev: procBase, procLines: 0, procNext: now + PROC_EVERY_MS,
+-      stepsBase: meter ? meter[1] : 0 };
+-    // the longest step from here on (slice-meter.js)
+-    if (meter) meter[2] = 0;
++      // the counts at the last heartbeat, where the stall began (slice-meter.js)
++      stepsBase: meter ? meter[7] : 0, stepTimeBase: meter ? meter[8] : 0, gcBase: meter ? meter[9] : 0, gcsBase: meter ? meter[10] : 0 };
++    // the longest step and collection since that heartbeat: kept until the verdict
++    if (meter) meter[11] = 1;
+     write('The event loop of process ' + process.pid + ' (' + label + ') has not run since ' + new Date(last).toISOString() + '\n');
+   } else if (stall.procPrev && stall.procLines < MAX_PROC_LINES && now >= stall.procNext) {
+     stall.procNext = now + PROC_EVERY_MS;
+diff --git a/library/monitor/stall-watchdog.js b/library/monitor/stall-watchdog.js
+index 0ae4646..1f996d0 100644
+--- a/library/monitor/stall-watchdog.js
++++ b/library/monitor/stall-watchdog.js
+@@ -43,6 +43,7 @@
+ 
+ const path = require('path');
+ const { Worker } = require('worker_threads');
++const { PerformanceObserver } = require('perf_hooks');
+ const { readProcState, describeProcState } = require('./proc-state');
+ const sliceMeter = require('./slice-meter');
+ 
+@@ -90,7 +91,10 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
+   const thresholdMs = Math.round(thresholdSeconds * 1000);
+   const buffer = new SharedArrayBuffer(8);
+   const beat = new BigInt64Array(buffer);
+-  const tick = () => Atomics.store(beat, 0, BigInt(Date.now()));
++  const tick = () => {
++    sliceMeter.atBeat();
++    Atomics.store(beat, 0, BigInt(Date.now()));
++  };
+   tick();
+   // well inside the threshold: with a beat only every threshold, a timer a few ms late (any
+   // busy machine) looks like a stall. The worker looks as often: a block is seen when the beat is
+@@ -100,6 +104,17 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
+   const everyMs = Math.max(50, Math.min(1000, Math.floor(thresholdMs / 10)));
+   const timer = setInterval(tick, everyMs);
+   timer.unref();
++  // garbage collections, for the verdict: a long one holds the loop, and looks like the step it
++  // came in (a 5 GB process on tx.fhir.org: 1.3 s in a step that takes 23 ms)
++  let gcObserver = null;
++  try {
++    gcObserver = new PerformanceObserver((list) => {
++      for (const e of list.getEntries()) sliceMeter.gcSeen(e.duration);
++    });
++    gcObserver.observe({ entryTypes: ['gc'] });
++  } catch (e) {
++    gcObserver = null;
++  }
+ 
+   const worker = new Worker(path.join(__dirname, 'stall-watchdog-worker.js'), {
+     workerData: { buffer, meter: sliceMeter.buffer, thresholdMs, checkMs: everyMs, dir, label: String(label).replace(/[^A-Za-z0-9_-]/g, '_'), maxSamples: MAX_SAMPLES, sampleTimeoutMs: SAMPLE_TIMEOUT_MS,
+@@ -122,6 +137,7 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
+   return {
+     stop() {
+       clearInterval(timer);
++      if (gcObserver) gcObserver.disconnect();
+       return worker.terminate();
+     }
+   };
+diff --git a/tests/library/monitor/stall-watchdog.test.js b/tests/library/monitor/stall-watchdog.test.js
+index a286464..eb13238 100644
+--- a/tests/library/monitor/stall-watchdog.test.js
++++ b/tests/library/monitor/stall-watchdog.test.js
+@@ -107,9 +107,9 @@ describe('stall watchdog', () => {
+       const verdicts = files.map(f => (fs.readFileSync(path.join(dir, f), 'utf8').match(/verdict: (.*)/) || [])[1]);
+       // (the first turn: each operation's first step; the later ones: a step each)
+       expect(verdicts.filter(v => v && v.startsWith('load: '))).not.toHaveLength(0);
+-      expect(verdicts.every(v => v && v.startsWith('load: '))).toBe(true);
++      expect(verdicts).toEqual(verdicts.map(() => expect.stringMatching(/^load: /)));
+       expect(infos.length).toBe(files.length);
+-      expect(infos[0]).toMatch(/The event loop was busy for about \d+s .*load: \d+ operation steps ran one after another in this turn of the loop, the longest \d+ ms/);
++      expect(infos[0]).toMatch(/The event loop was busy for about \d+s .*load: \d+ operation steps ran one after another in this turn of the loop \(\d+(\.\d)?m?s\), the longest \d+ ms/);
+       expect(warnings).toHaveLength(0);
+     } finally {
+       await wd.stop();
+@@ -117,6 +117,69 @@ describe('stall watchdog', () => {
+     }
+   }, 40000);
+ 
++  // a held loop with the verdict it gets: start the watchdog, run setup (in the loop), then hold it
++  async function verdictFor(label, hold) {
++    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
++    const warnings = [];
++    const infos = [];
++    const log = { warn: (m) => warnings.push(m), info: (m) => infos.push(m), error: (m) => warnings.push('ERROR ' + m) };
++    const wd = startStallWatchdog({ thresholdSeconds: 1, dir, label, log });
++    try {
++      await new Promise(r => setTimeout(r, 1200));
++      await hold(dir);
++      await new Promise(r => setTimeout(r, 2500));
++      const text = fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8');
++      return { verdict: (text.match(/verdict: (.*)/) || [])[1], warnings, infos };
++    } finally {
++      await wd.stop();
++      fs.rmSync(dir, { recursive: true, force: true });
++    }
++  }
++
++  test('a few short steps and then a hold outside any operation is not load: the steps don\'t account for it (tx2, 2027-01-01)', async () => {
++    const { OperationContext } = require('../../../tx/operation-context');
++    const { TestUtilities } = require('../../test-utilities');
++    const meter = require('../../../library/monitor/slice-meter');
++    const i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
++    const r = await verdictFor('tx5', async (dir) => {
++      const oc = new OperationContext('en', i18n, null, 30);
++      for (let k = 0; k < 2; k++) {
++        const until = Date.now() + 17;
++        while (Date.now() < until) { /* a step */ }
++        await oc.checkAndYield('test');
++      }
++      meter.stepEnded(); // its last step ends; what holds the loop next isn't an operation's
++      heldHere(dir);
++    });
++    expect(r.verdict).toMatch(/^not JavaScript that was seen: the operations' steps account for \d+ ms of the \d+\.\ds/);
++    expect(r.warnings).toHaveLength(1);
++    expect(r.infos).toHaveLength(0);
++  }, 40000);
++
++  test('garbage collection that is most of the stall: the verdict says so', async () => {
++    const meter = require('../../../library/monitor/slice-meter');
++    const r = await verdictFor('tx4', async (dir) => {
++      // (a collection can't be made to order: its entry, as the observer would record it)
++      heldHere(dir); // (the stall has begun: its sample is written)
++      meter.gcSeen(1100);
++    });
++    expect(r.verdict).toMatch(/^garbage collection: 1\.1s of the \d+\.\ds \(\d+ collection\(s\), the longest 1\.1s\) - the heap, not a step/);
++    expect(r.warnings).toHaveLength(1);
++  }, 40000);
++
++  test('a step that held the loop says how much of it was garbage collection', async () => {
++    const { OperationContext } = require('../../../tx/operation-context');
++    const { TestUtilities } = require('../../test-utilities');
++    const meter = require('../../../library/monitor/slice-meter');
++    const i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
++    const r = await verdictFor('tx3', async (dir) => {
++      new OperationContext('en', i18n, null, 30);
++      heldHere(dir);
++      meter.gcSeen(300);
++    });
++    expect(r.verdict).toMatch(/^one operation's step held the loop: .* without a pause \(the stack shows where\); garbage collection \d+ ms \(\d+, the longest 300 ms\)/);
++  }, 40000);
++
+   test('a block only a little over the threshold is seen too', async () => {
+     // a beat and a look once a second missed most of these: the beat is a threshold old for only
+     // the last part of the block (tx.fhir.org: a 2.1 s block, with a 2 s threshold, had no file)
