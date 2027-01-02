@@ -119,6 +119,12 @@ class Library {
   #givenPrefixes = new Set();
 
   /**
+   * {Map<string, Object<string, string>>} the library YAML's defaultVersions: by a source's id
+   * prefix, the version its value sets mean by a code system they name without one
+   */
+  #defaultVersions = new Map();
+
+  /**
    * {boolean} the source being loaded is marked `?` (#parseSource): the code system versions it
    * registers are used only when a request names their version
    */
@@ -399,6 +405,7 @@ class Library {
     this.baseUrl = config.base.url;
     this.oclConfig = config.ocl && typeof config.ocl === 'object' ? config.ocl : {};
     this.ignored = new Set(Array.isArray(config.ignored) ? config.ignored : []);
+    this.#defaultVersions = Library.readDefaultVersions(config.defaultVersions);
 
     this.log.info('Fetching Data from '+this.baseUrl);
 
@@ -441,6 +448,8 @@ class Library {
         throw error;
       }
     }
+
+    this.#checkDefaultVersions();
 
     const endMemory = process.memoryUsage();
     const totalTime = Date.now() - this.startTime;
@@ -537,6 +546,54 @@ class Library {
     this.log.info(`SNOMED CT semantic tags: ${json.concept.length} from ${this.sctSemanticTags.length} file(s)`);
   }
 
+  /**
+   * The library YAML's defaultVersions: for a source (by its id prefix), the version its value
+   * sets mean when they name a code system without one:
+   *
+   *   defaultVersions:
+   *     vsac:
+   *       http://snomed.info/sct: http://snomed.info/sct/731000124108
+   *
+   * @param {*} section - as the YAML has it
+   * @returns {Map<string, Object<string, string>>} by id prefix, then by code system URL
+   */
+  static readDefaultVersions(section) {
+    const read = new Map();
+    if (section === undefined || section === null) {
+      return read;
+    }
+    const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (!isMap(section)) {
+      throw new Error('defaultVersions must be a map: a source\'s id prefix, then code system URL: version');
+    }
+    for (const [prefix, systems] of Object.entries(section)) {
+      if (!isMap(systems)) {
+        throw new Error(`defaultVersions.${prefix} must be a map of code system URL: version`);
+      }
+      const versions = {};
+      for (const [system, version] of Object.entries(systems)) {
+        if (typeof version !== 'string' || !version || version.length > 200 || !system || system.length > 1024) {
+          throw new Error(`defaultVersions.${prefix}: the version for ${system} must be text (at most 200 characters)`);
+        }
+        versions[system] = version;
+      }
+      read.set(prefix, versions);
+    }
+    return read;
+  }
+
+  /**
+   * Every id prefix the library's defaultVersions names is a source's (one that isn't loaded
+   * here, VSAC where vsacCfg.enabled is false, has nothing to take them)
+   */
+  #checkDefaultVersions() {
+    for (const prefix of this.#defaultVersions.keys()) {
+      if (!this.#givenPrefixes.has(prefix)) {
+        throw new Error(`defaultVersions names '${prefix}', but no source has that id prefix`);
+      }
+    }
+  }
+
   async processSource(source, packageManager, mode) {
     const { type, details, isDefault, namedOnly, prefix } = this.#parseSource(source);
 
@@ -554,6 +611,18 @@ class Library {
     }
     if (namedOnly && mode === 'cs' && this.#registered === registered) {
       throw new Error(`Invalid source '${source}': ? (used only when named) applies to a source that loads a code system version (a terminology file), and this one loads none`);
+    }
+
+    // the code system versions this source's value sets mean when they name none (defaultVersions)
+    const defaults = prefix ? this.#defaultVersions.get(prefix) : null;
+    if (defaults) {
+      for (const provider of this.valueSetProviders.slice(vsCount)) {
+        try {
+          provider.setDefaultVersions(defaults);
+        } catch (e) {
+          throw new Error(`defaultVersions is given for '${prefix}' ('${source}'): ${e.message}`);
+        }
+      }
     }
 
     if (prefix) {

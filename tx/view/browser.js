@@ -32,6 +32,7 @@ const { ConceptMapStore } = require('./cm-store');
 const { ValueSetStore } = require('./vs-store');
 const { canonicalUrl } = require('./vs-content');
 const { TxView } = require('./view');
+const { statementForSystem, statementsHtml } = require('../library/client-statements');
 
 class TerminologyBrowser {
   constructor() {
@@ -210,6 +211,46 @@ class TerminologyBrowser {
     return { line, user };
   }
 
+  /**
+   * The statement to make wherever concepts of a code system are shown (a licence or copyright
+   * notice: tx/library/client-statements.js): null when it has none
+   * @param {string} uri
+   * @returns {string|null}
+   */
+  statementFor(uri) {
+    return statementForSystem(uri);
+  }
+
+  /**
+   * The statements for the code systems whose concepts a page (or a part of one) shows, each once
+   * @param {Array<string|null|undefined>} uris
+   * @returns {string} html: '' when none of them has one
+   */
+  statements(uris) {
+    const out = [];
+    for (const uri of uris) {
+      const s = uri ? this.statementFor(uri) : null;
+      if (s && !out.includes(s)) {
+        out.push(s);
+      }
+    }
+    return statementsHtml(out);
+  }
+
+  /**
+   * A code's details, with the statements for what they show: the code system's, and those of
+   * the code systems its mappings go to and come from
+   */
+  detailHtml(line, detail, options) {
+    const uris = [line.uri];
+    for (const key of ['asSource', 'asTarget']) {
+      for (const e of (detail && detail.mappings && detail.mappings[key] ? detail.mappings[key].elements : [])) {
+        uris.push(e.source_uri, e.target_uri);
+      }
+    }
+    return this.pages.detailFragment(detail, options) + this.statements(uris);
+  }
+
   /** A code's details, and the map elements that use it (as their source, or a target) */
   async codeDetail(line, s, user) {
     const detail = await this.store.codeDetail(line.line_id, s.code, s.version || null);
@@ -293,7 +334,9 @@ class TerminologyBrowser {
       ...s,
       searchAll: !!this.detailLayout().searchAll,
       resultsHtml: await this.resultsHtml(line, s, searched, user),
-      detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' : this.pages.detailFragment(detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
+      // (the matches on the left are the code system's concepts: its statement, with or without a code chosen)
+      detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' + this.statements([line.uri])
+        : this.detailHtml(line, detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
     }), { contextLink: this.navFor(user), heading: this.pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri),
       valueSets: valueSets ? valueSets.get(line.line_id) || null : null }) });
   }
@@ -320,16 +363,21 @@ class TerminologyBrowser {
     if (s.line && s.code) {
       const line = await this.store.line(Number(s.line));
       // (a code system someone may not see is as unknown as one that doesn't exist)
-      detailHtml = line && this.canView(user, line) ? this.pages.detailFragment(await this.codeDetail(line, s, user), { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
+      detailHtml = line && this.canView(user, line) ? this.detailHtml(line, await this.codeDetail(line, s, user), { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
         : '<p class="mappings-hint">No such code system.</p>';
     }
-    this.render(res, 'Search All Code Systems', this.pages.searchPage({ q: s.q, resultsHtml: this.pages.searchAllFragment(results, s, SEARCH_LIMIT), detailHtml }),
+    this.render(res, 'Search All Code Systems', this.pages.searchPage({ q: s.q, resultsHtml: this.searchAllHtml(results, s), detailHtml }),
       { contextLink: this.navFor(user) });
+  }
+
+  /** The matches in every code system, with the statements of the code systems they are from */
+  searchAllHtml(results, s) {
+    return this.pages.searchAllFragment(results, s, SEARCH_LIMIT) + this.statements(s.q ? results.map(r => r.uri) : []);
   }
 
   async searchAllResults(req, res) {
     const s = this.searchAllParams(req);
-    res.type('html').send(this.pages.searchAllFragment(await this.runSearchAll(s.q, this.currentUser(req)), s, SEARCH_LIMIT));
+    res.type('html').send(this.searchAllHtml(await this.runSearchAll(s.q, this.currentUser(req)), s));
   }
 
   async searchFragment(req, res) {
@@ -348,7 +396,7 @@ class TerminologyBrowser {
     }
     const s = this.searchParams(req);
     const detail = await this.codeDetail(found.line, s, found.user);
-    res.type('html').send(this.pages.detailFragment(detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(found.user) }));
+    res.type('html').send(this.detailHtml(found.line, detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(found.user) }));
   }
 
   /** The ready maps the user may see */
@@ -459,7 +507,8 @@ class TerminologyBrowser {
       ownerGroups, groupChoices: owns ? this.ownerGroupChoices(user).filter(g => !ownerGroups.some(o => o.id === g.id)) : [],
       canDelete: owns, csrf: res.locals._csrf, canPropose: this.canPropose(user) && !definedBy, proposals: this.hasProposals(),
       definedBy: definedBy && this.canView(user, definedBy) ? definedBy : null, readOnly: !!definedBy, scopes: await this.mapScopes(map)
-    }), { contextLink: this.navFor(user) });
+    // (the elements shown are concepts of the group's two code systems)
+    }) + this.statements(group && elements ? [group.source_uri, group.target_uri] : []), { contextLink: this.navFor(user) });
   }
 }
 
@@ -517,6 +566,36 @@ class TxContentBrowser extends TerminologyBrowser {
     this.sitemapSize = SITEMAP_SIZE;
     // the sitemap, while the view is as it was: {paths: Promise<string[]>, files: Map<string, Promise>}
     this.sitemap = null;
+    // the endpoint's provider (a function), and the statement each of its code systems asks for:
+    // worked out when asked for, again after each update
+    this.provider = null;
+    this.providerStatements = null;
+  }
+
+  /**
+   * What the code system's own provider asks for (CodeSystemFactoryProvider.clientStatement), else
+   * what is said for the code system wherever its codes turn up
+   */
+  statementFor(uri) {
+    if (!this.providerStatements) {
+      const found = new Map();
+      const p = typeof this.provider === 'function' ? this.provider() : null;
+      if (!p || !p.codeSystemFactories) {
+        return statementForSystem(uri); // (not there yet: asked again next time)
+      }
+      for (const f of new Set(p.codeSystemFactories.values())) {
+        try {
+          const s = typeof f.clientStatement === 'function' ? f.clientStatement() : null;
+          if (typeof s === 'string' && s) {
+            found.set(f.system(), s);
+          }
+        } catch (e) {
+          this.log.warn(`A code system provider's statement can't be read: ${e.message}`);
+        }
+      }
+      this.providerStatements = found;
+    }
+    return this.providerStatements.get(uri) || statementForSystem(uri);
   }
 
   get pages() {
@@ -543,6 +622,7 @@ class TxContentBrowser extends TerminologyBrowser {
     this.endpoint = settings.endpoint;
     this.baseUrl = typeof settings.baseUrl === 'string' ? settings.baseUrl : '';
     this.base = `${settings.endpoint}/${VIEW_SEGMENT}`;
+    this.provider = provider;
     this.pagesThere = pages.at(this.base);
     this.view = new TxView({
       file: settings.file || path.join(folders.ensureFolder('tx-view'), 'view.db'),
@@ -552,6 +632,7 @@ class TxContentBrowser extends TerminologyBrowser {
       onUpdated: async () => {
         this.vsCounts = null;
         this.sitemap = null;
+        this.providerStatements = null;
         this.refreshDbSize();
       }
     });

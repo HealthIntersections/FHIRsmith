@@ -1619,6 +1619,14 @@ class CodeSystemFactoryProvider {
   }
 
   /**
+   * The statement the providers this factory builds make to the client (CodeSystemProvider.clientStatement),
+   * for whoever shows the code system's content without building a provider: the terminology
+   * browser (tx/view), which has its own copy of the concepts. Null (the default): none
+   * @returns {string|null}
+   */
+  clientStatement() { return null; }
+
+  /**
    
    * @param {CodeSystem[]} supplements any supplements that are in scope
    * @returns {CodeSystemProvider} a built provider - or an exception

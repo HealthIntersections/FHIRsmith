@@ -162,9 +162,20 @@ class AbstractValueSetProvider {
   }
 
   /**
-   * Whether this provider's value sets are served without the code system versions they ask for
-   * (compose.include/exclude version): the versions are dropped, so nothing about them (the
-   * problems page) need be looked for
+   * The code system versions this source's value sets mean when they name a code system without
+   * one (the library YAML's defaultVersions, by the source's id prefix). Only a provider that
+   * applies them to the value sets it serves takes them: the others say so
+   * @param {Object<string, string>} defaults - by code system URL
+   */
+  // eslint-disable-next-line no-unused-vars
+  setDefaultVersions(defaults) {
+    throw new Error('this source does not take default code system versions');
+  }
+
+  /**
+   * Whether this provider's value sets are served without the releases of code systems they ask
+   * for (compose.include/exclude version): they are dropped, so nothing about them (the problems
+   * page) is looked for
    * @returns {boolean}
    */
   ignoresIncludeVersions() {

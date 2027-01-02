@@ -14,6 +14,7 @@ const { HGVSServices, HGVSAnswers } = require('../../../tx/cs/cs-hgvs');
 const { OperationContext } = require('../../../tx/operation-context');
 const { TxContentBrowser } = require('../../../tx/view/browser');
 const pages = require('../../../tx/view/pages');
+const { SNOMED_CT_STATEMENT } = require('../../../tx/library/client-statements');
 const { makeV2File } = require('../../mappings/v2-file');
 
 const { TestUtilities } = require('../../test-utilities');
@@ -286,6 +287,7 @@ describe('mappings: the view of the tx server\'s content', () => {
 
   test('the pages, under the endpoint: building until the first update, then the content, with nothing to upload or propose', async () => {
     const b = new TxContentBrowser(log);
+    provider.codeSystemFactories.get('http://example.org/listed').clientStatement = () => 'Listed & licensed: use needs a licence.';
     await b.start({ endpoint: '/tx/r5', file: path.join(dir, 'pages', 'view.db') }, () => provider);
     const real = b.view;
     b.view = { state: { ...real.state, ready: false, step: 'Indexing http://example.org/res|1.0.0', detail: 'Concepts: 3', done: 1, total: 4 } };
@@ -362,6 +364,32 @@ describe('mappings: the view of the tx server\'s content', () => {
       const maps = await get('/maps');
       expect(maps.body).toContain('http://example.org/v2?fhir_cm=A');
       expect(maps.body).not.toContain('"/mappings');
+      // a code system whose provider has a statement for the client (a licence notice): on every
+      // page, and part of a page, that shows its concepts, and not on the others
+      const listed = (await b.store.lines()).find(l => l.uri === 'http://example.org/listed');
+      const NOTICE = 'Listed &amp; licensed: use needs a licence.';
+      expect(b.statementFor('http://example.org/listed')).toBe('Listed & licensed: use needs a licence.');
+      expect(b.statementFor('http://example.org/res')).toBeNull();
+      // (one the server knows the statement of, whoever provides it)
+      expect(b.statementFor('http://snomed.info/sct')).toBe(SNOMED_CT_STATEMENT);
+      expect(home.body).not.toContain('copyright-statement');
+      expect(maps.body).not.toContain('copyright-statement');
+      expect((await get(`/cs/${listed.line_id}`)).body).toContain(NOTICE);
+      expect((await get(`/cs/${listed.line_id}/code?code=L1`)).body).toContain(NOTICE);
+      // (a code of another code system, with a mapping to one of its codes; and one with none)
+      expect(browse.body).not.toContain('copyright-statement');
+      const shown = b.pagesThere;
+      b.pagesThere = { ...shown, detailFragment: () => '' };
+      expect(b.detailHtml(line, { mappings: { asSource: { elements: [{ source_uri: line.uri, target_uri: listed.uri }, { source_uri: line.uri, target_uri: listed.uri }] }, asTarget: { elements: [] } } }, {})
+        .split(NOTICE).length).toBe(2);
+      b.pagesThere = shown;
+      expect((await get(`/cs/${line.line_id}?code=R2`)).body).not.toContain('copyright-statement');
+      expect(search.body).not.toContain('copyright-statement');
+      expect((await get('/search?q=listed')).body).toContain(NOTICE);
+      expect((await get('/search/results?q=listed')).body).toContain(NOTICE);
+      expect((await get('/search/results?q=')).body).not.toContain('copyright-statement');
+      const cm = (await b.maps.maps()).find(m => m.url === 'http://example.org/listed?fhir_cm=next');
+      expect((await get(`/maps/${cm.map_id}`)).body).toContain(NOTICE);
       // (what uploads and proposals use isn't there)
       expect((await get('/upload')).status).toBe(404);
       expect((await get('/proposals')).status).toBe(404);

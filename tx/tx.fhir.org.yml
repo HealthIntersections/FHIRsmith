@@ -48,5 +48,11 @@ sources:
   - internal:vsac=vsac
   - icd11:icd11-2026-01-c.db
 
+# What a source's value sets mean by a code system they name without a version, by the source's
+# id prefix. VSAC's value sets mostly don't say which SNOMED CT they are of: the US Edition
+defaultVersions:
+  vsac:
+    http://snomed.info/sct: http://snomed.info/sct/731000124108
+
 ignored:
   - urn:iso:std:iso:3166#20210120

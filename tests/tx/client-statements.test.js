@@ -62,10 +62,13 @@ describe('client statements: encoding', () => {
 
 describe('client statements: the providers that make them', () => {
   test('SNOMED CT and CPT', () => {
-    const { SnomedV2Provider } = require('../../tx/sqlite-v2/snomed');
-    const { CptV2Provider } = require('../../tx/sqlite-v2/cpt');
+    const { SnomedV2Provider, SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+    const { CptV2Provider, CptV2Factory } = require('../../tx/sqlite-v2/cpt');
     expect(SnomedV2Provider.prototype.clientStatement()).toBe(SNOMED_CT_STATEMENT);
     expect(CptV2Provider.prototype.clientStatement()).toBe(CPT_STATEMENT);
+    // (and their factories, for the terminology browser, which shows the content without a provider)
+    expect(SnomedV2Factory.prototype.clientStatement()).toBe(SNOMED_CT_STATEMENT);
+    expect(CptV2Factory.prototype.clientStatement()).toBe(CPT_STATEMENT);
   });
 });
 

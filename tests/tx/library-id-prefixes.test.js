@@ -60,6 +60,26 @@ describe('Library id prefixes', () => {
     ].join('\n'));
   }
 
+  test('defaultVersions: read and checked, and only for a source that takes them', async () => {
+    const SCT = 'http://snomed.info/sct';
+    expect(Library.readDefaultVersions(undefined).size).toBe(0);
+    expect([...Library.readDefaultVersions({ vsac: { [SCT]: `${SCT}/731000124108` } })]).toEqual([['vsac', { [SCT]: `${SCT}/731000124108` }]]);
+    expect(() => Library.readDefaultVersions(['vsac'])).toThrow('defaultVersions must be a map');
+    expect(() => Library.readDefaultVersions({ vsac: 'x' })).toThrow('defaultVersions.vsac must be a map');
+    expect(() => Library.readDefaultVersions({ vsac: { [SCT]: 7 } })).toThrow('must be text');
+
+    const a = await folder('a');
+    const extra = (prefix) => ['defaultVersions:', `  ${prefix}:`, `    ${SCT}: ${SCT}/731000124108`].join('\n');
+    // a prefix no source has
+    await writeYaml([`folder:${a}=mine`]);
+    await fs.appendFile(yamlPath, '\n' + extra('vsac'));
+    await expect(createLibrary().load()).rejects.toThrow("defaultVersions names 'vsac', but no source has that id prefix");
+    // a source that serves its value sets as they are
+    await writeYaml([`folder:${a}=mine`]);
+    await fs.appendFile(yamlPath, '\n' + extra('mine'));
+    await expect(createLibrary().load()).rejects.toThrow("defaultVersions is given for 'mine'");
+  });
+
   test('given prefixes are used, the rest are numbered around them, and every id is prefixed', async () => {
     const a = await folder('a');
     const b = await folder('b');

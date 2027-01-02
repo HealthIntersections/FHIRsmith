@@ -328,6 +328,8 @@ class CptV2Factory extends SqliteV2Factory {
   static grammar = 'cpt';
   static grammarRules = CPT_RULES;
 
+  clientStatement() { return statementForSystem('http://www.ama-assn.org/go/cpt'); }
+
   async build(opContext, supplements) {
     this.recordUse();
     return new CptV2Provider(opContext, supplements, this);
