@@ -40,7 +40,7 @@
  * @module tx/view/schema-sqlite
  */
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 const TABLES = [
   `CREATE TABLE cs_line (
@@ -377,6 +377,19 @@ const ADDED = { 5: [
   // read the indexes: they hold nothing of their own
   "CREATE VIRTUAL TABLE code_text_vocab USING fts5vocab('code_text', 'row')",
   "CREATE VIRTUAL TABLE designation_text_vocab USING fts5vocab('designation_text', 'row')"
+], 7: [
+  // the code systems a value set names, now with the version it names each at ('': none) and, for
+  // SNOMED CT, the edition that version is ('': any). The value sets are gone through again
+  'DROP TABLE vs_system',
+  `CREATE TABLE vs_system (
+    vs_id INTEGER NOT NULL,
+    uri TEXT NOT NULL,
+    version TEXT NOT NULL DEFAULT '',
+    edition TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (vs_id, uri, version)
+  ) WITHOUT ROWID`,
+  'CREATE INDEX vs_system_uri ON vs_system (uri, vs_id)',
+  "UPDATE value_set SET sync_key = ''"
 ] };
 // the oldest version that ADDED brings up to this one
 const OLDEST_ADDED_TO = 4;

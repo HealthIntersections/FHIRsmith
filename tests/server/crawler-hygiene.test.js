@@ -4,7 +4,7 @@ const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const { staticFiles } = require('../../library/server/static-files');
-const { DEFAULT_ROBOTS_TXT, defaultRobotsTxt } = require('../../library/server/robots');
+const { DEFAULT_ROBOTS_TXT, defaultRobotsTxt, configuredSitemaps } = require('../../library/server/robots');
 const txHtml = require('../../tx/tx-html');
 const { TxHtmlRenderer } = txHtml;
 const { Renderer } = require('../../tx/library/renderer');
@@ -61,6 +61,24 @@ describe('default /robots.txt', () => {
     expect(res.text).not.toContain('Disallow: /\n');
     expect(res.text).not.toContain('Disallow: /r4');
     expect(res.text).not.toContain('Disallow: /r5');
+  });
+
+  test('names the sitemaps of the enabled modules, at their public address or else the request\'s', async () => {
+    const tx = { enabled: true, endpoints: [{ path: '/r4', fhirVersion: '4.0' }, { path: '/r5/', fhirVersion: '5.0' }], view: { enabled: true, baseUrl: 'https://tx.example.org/' } };
+    expect(configuredSitemaps({ modules: { tx, xig: { enabled: true } } })).toEqual([
+      { path: '/r5/browse/sitemap.xml', baseUrl: 'https://tx.example.org/' }, { path: '/xig/sitemap.xml', baseUrl: '' }]);
+    expect(configuredSitemaps({ modules: { tx: { ...tx, view: { enabled: true, endpoint: '/tx/r5' } } } })).toEqual([{ path: '/tx/r5/browse/sitemap.xml', baseUrl: '' }]);
+    expect(configuredSitemaps({ modules: { tx: { ...tx, view: { enabled: false } }, xig: { enabled: false } } })).toEqual([]);
+    expect(configuredSitemaps({ modules: { tx: { ...tx, enabled: false } } })).toEqual([]);
+    expect(configuredSitemaps({})).toEqual([]);
+
+    const app = express();
+    app.get('/robots.txt', defaultRobotsTxt(3600, configuredSitemaps({ modules: { tx, xig: { enabled: true } } })));
+    const res = await request(app).get('/robots.txt').set('Host', 'npm.example.org').expect(200);
+    expect(res.text).toBe(DEFAULT_ROBOTS_TXT + 'Sitemap: https://tx.example.org/r5/browse/sitemap.xml\nSitemap: http://npm.example.org/xig/sitemap.xml\n');
+    // (an address that can't go on a line isn't put on one)
+    const odd = await request(app).get('/robots.txt').set('Host', 'a b').expect(200);
+    expect(odd.text).toBe(DEFAULT_ROBOTS_TXT + 'Sitemap: https://tx.example.org/r5/browse/sitemap.xml\n');
   });
 
   test('allows an operator-supplied server.webBase/robots.txt to override the default', async () => {

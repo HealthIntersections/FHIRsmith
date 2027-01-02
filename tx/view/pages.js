@@ -123,6 +123,8 @@ const VISIBILITY_LABELS = { public: 'Anyone', login: 'Logged in users', managers
 
 /** The code systems */
 function homePage(lines, { canUpload, isManagerOf, valueSets = null }) {
+  // (the Manage column: only for someone who manages one of them)
+  const manages = lines.some(l => isManagerOf(l.uri));
   let h = '<p>Code systems held across their versions: choose one to search and browse its codes.</p>';
   if (canUpload) {
     h += `<p><a class="btn btn-primary" href="${BASE}/upload">Upload a code system</a> <a class="btn btn-primary" href="${BASE}/files">Load a terminology file from the server</a> <a class="btn btn-default" href="${BASE}/tasks">Tasks</a></p>`;
@@ -130,23 +132,50 @@ function homePage(lines, { canUpload, isManagerOf, valueSets = null }) {
   if (!lines.length) {
     h += '<p><i>No code systems have been loaded yet.</i></p>';
   } else {
-    h += `<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Current version</th><th>Versions</th><th>Codes</th><th>Concept maps</th>${valueSets ? '<th>Value sets</th>' : ''}<th>Visible to</th><th data-nosort></th></tr>`;
+    h += `<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps</th>${valueSets ? '<th>Value sets</th>' : ''}${manages ? '<th data-nosort></th>' : ''}</tr>`;
     for (const l of lines) {
       h += `<tr data-filter-text="${escape(l.uri)}"><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td>${contractedUrl(l.uri)}</td>` +
-        `<td>${contractedVersion(l.current_version || '')}</td><td data-sort="${Number(l.version_count)}">${Number(l.version_count)}</td>` +
+        `<td>${lineVersions(l).map(contractedVersion).join(', ')}</td><td>${escape(lineContent(l))}</td>` +
         (l.concept_count === null || l.concept_count === undefined ? '<td data-sort=""></td>' : `<td data-sort="${Number(l.concept_count)}">${Number(l.concept_count).toLocaleString()}</td>`) +
-        mapCountCell(l) + (valueSets ? valueSetCountCell(l.uri, valueSets.get(l.uri) || 0) : '') +
-        `<td>${escape(VISIBILITY_LABELS[l.visibility] || l.visibility)}</td>` +
-        `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td></tr>`;
+        mapCountCell(l) + (valueSets ? valueSetCountCell(l, valueSets.get(l.line_id) || 0) : '') +
+        (manages ? `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td>` : '') + '</tr>';
     }
     h += '</table>';
   }
   return h;
 }
 
+/**
+ * How much of a code system is held (CodeSystem.content: complete, fragment, example...), as its
+ * current version's resource says. A terminology file or a provider that lists its codes has no
+ * resource to say so (or one made here that said not-present, before the provider was asked), and
+ * has everything: complete
+ */
+function lineContent(l) {
+  if (!l.current_version_id) {
+    return '';
+  }
+  const content = typeof l.content === 'string' ? l.content : '';
+  return !content || content === 'not-present' ? 'complete' : content;
+}
+
+/**
+ * A button that copies a URL to the clipboard (assets/tables.js does it)
+ * @param {string} url
+ */
+function copyButton(url) {
+  return ` <button type="button" class="mappings-copy" data-copy="${escape(url)}" title="Copy the URL" aria-label="Copy the URL">` +
+    '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M4 4V1.5h9.5V12H11v2.5H1.5V4H4zm1.5 0H11v6.5h1V3H5.5v1zM3 5.5V13h6.5V5.5H3z"/></svg></button>';
+}
+
+/** A code system's versions, the latest first (the home page); the current one when that is all there is to go on */
+function lineVersions(l) {
+  return Array.isArray(l.versions) && l.versions.length ? l.versions : (l.current_version ? [l.current_version] : []);
+}
+
 /** How many value sets depend on a code system (the home page): the list of them */
-function valueSetCountCell(uri, n) {
-  return n ? `<td data-sort="${n}" title="Value sets that name this code system, or include a value set that does"><a href="${escape(vsUrl({ system: uri }))}">${n.toLocaleString()}</a></td>`
+function valueSetCountCell(l, n) {
+  return n ? `<td data-sort="${n}" title="Value sets that name this code system, or include a value set that does"><a href="${escape(vsUrl({ system: l.uri, edition: l.edition }))}">${n.toLocaleString()}</a></td>`
     : '<td data-sort="0"></td>';
 }
 
@@ -177,10 +206,12 @@ const URL_CONTRACTIONS = [
   ['http://dicom.nema.org/medical/dicom/current/output/chtml/part16', 'DICOM'],
   ['https://www.cdc.gov/nhsn/cdaportal/terminology/codesystem', 'CDC'],
   ['http://fhir.org/packages/fhir.tx.support/CodeSystem', 'FHIR-TX'],
+  ['http://ihe.net/fhir/ihe.formatcode.fhir/CodeSystem', 'IHE'],
   ['https://fhir-terminology.ohdsi.org/ConceptMap', 'OHDSI'],
   ['http://terminology.hl7.org/CodeSystem/', 'THO'],
   ['http://terminology.hl7.org/ConceptMap/', 'THO'],
   ['http://terminology.hl7.org/fhir/CodeSystem', 'THO'],
+  ['http://hl7.org/fhir/us/core/CodeSystem', 'FHIR/US-core'],
   ['http://cts.nlm.nih.gov/fhir/ValueSet', 'VSAC'],
   ['http://phinvads.cdc.gov/fhir/ValueSet', 'CDC'],
   ['http://terminology.hl7.org/ValueSet', 'THO'],
@@ -194,6 +225,7 @@ const URL_CONTRACTIONS = [
   ['https://www.cms.gov/Medicare', 'CMS'],
   ['http://loinc.org/cm/', 'LOINC'],
   ['http://snomed.info/sct', 'SCT'],
+  ['http://id.who.int/icd', 'WHO/ICD'],
   ['http://hl7.org/fhir', 'FHIR'],
   ['http://loinc.org', 'LOINC']
 ];
@@ -324,14 +356,14 @@ function mapsPage(maps, { canUpload, filter = null }) {
     return h + '<p><i>No concept maps have been loaded yet.</i></p>';
   }
   // (the map's URL is on its own page; here it is the name's tooltip, and what the filter also searches)
-  h += '<table class="grid mappings-sortable" data-filter="concept-maps"><tr><th>Concept Map</th><th>Source</th><th>Target</th><th>Version</th><th>Status</th><th>Groups</th><th>Elements</th><th>Visible to</th></tr>';
+  h += '<table class="grid mappings-sortable" data-filter="concept-maps"><tr><th>Concept Map</th><th>Source</th><th>Target</th><th>Version</th><th>Status</th><th>Groups</th><th>Elements</th></tr>';
   for (const m of maps) {
     const by = rowDefinedBy(m);
     const uris = [...(m.sources || []), ...(m.targets || [])].map(s => s.uri);
     h += `<tr data-filter-text="${escape([m.url, ...new Set(uris)].join(' '))}"><td><a href="${BASE}/maps/${m.map_id}" title="${escape(m.url)}">${escape(m.title || m.name || m.url)}</a>${by ? `<div class="mappings-hint">${definedByText(by)}</div>` : ''}</td>` +
       `<td>${mapSystemsCell(m.sources)}</td><td>${mapSystemsCell(m.targets)}</td>` +
       `<td>${contractedVersion(m.version)}</td><td>${escape(m.status || '')}</td><td data-sort="${Number(m.group_count)}">${Number(m.group_count)}</td>` +
-      `<td data-sort="${Number(m.element_count)}">${Number(m.element_count).toLocaleString()}</td><td>${escape(MAP_VISIBILITY_LABELS[m.visibility] || m.visibility)}</td></tr>`;
+      `<td data-sort="${Number(m.element_count)}">${Number(m.element_count).toLocaleString()}</td></tr>`;
   }
   return h + '</table>';
 }
@@ -350,8 +382,10 @@ const vsLabel = (v) => v.title || v.name || v.url;
  * @param {string} uri
  * @param {Map<string, Object[]>} lines - the code systems held here that the user may see, by URL
  */
-function systemLink(uri, lines) {
-  const held = (lines && lines.get(uri)) || [];
+function systemLink(uri, lines, edition = '') {
+  const all = (lines && lines.get(uri)) || [];
+  // (an edition of SNOMED CT: that one, if it is here)
+  const held = edition && all.some(l => l.edition === edition) ? all.filter(l => l.edition === edition) : all;
   return held.length === 1 ? `<a href="${csUrl(held[0].line_id)}" title="${escape(uri)}">${escape(lineLabel(held[0]))}</a>` : contractedUrl(uri);
 }
 
@@ -374,12 +408,12 @@ const LIST_SYSTEMS = 4;
  * @param {Map<string, Object[]>} options.lines
  * @param {string} [options.endpoint] - the tx endpoint's path
  */
-function valueSetsPage(result, { q = '', system = '', uses = null, usedBy = null, lines, endpoint = null }) {
-  const params = { q, system, uses: uses ? uses.vs_id : '', usedby: usedBy ? usedBy.vs_id : '' };
+function valueSetsPage(result, { q = '', system = '', edition = '', uses = null, usedBy = null, lines, endpoint = null }) {
+  const params = { q, system, edition, uses: uses ? uses.vs_id : '', usedby: usedBy ? usedBy.vs_id : '' };
   let h = '<p>The value sets, each with the code systems it takes its codes from: choose one to see what it depends on and what depends on it.</p>';
   const filters = [];
   if (system) {
-    filters.push(`depend on ${systemLink(system, lines)} <span class="mappings-hint">name it, or include a value set that does</span>`);
+    filters.push(`depend on ${systemLink(system, lines, edition)} <span class="mappings-hint">name it${edition ? ' (this edition, or no version of it)' : ''}, or include a value set that does</span>`);
   }
   if (uses) {
     filters.push(`depend on <a href="${BASE}/vs/${uses.vs_id}">${escape(vsLabel(uses))}</a> <span class="mappings-hint">include it, or a value set that does</span>`);
@@ -391,7 +425,7 @@ function valueSetsPage(result, { q = '', system = '', uses = null, usedBy = null
     h += `<p class="mappings-filter">The value sets that ${filters.join(' and that ')} &middot; <a href="${BASE}/vs">all value sets</a></p>`;
   }
   h += `<form class="mappings-table-filter" method="get" action="${BASE}/vs">` +
-    ['system', 'uses', 'usedby'].filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${escape(String(params[k]))}">`).join('') +
+    ['system', 'edition', 'uses', 'usedby'].filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${escape(String(params[k]))}">`).join('') +
     `<input type="search" name="q" class="form-control input-sm" placeholder="Filter: words of the name, title or URL" aria-label="Filter the list" value="${escape(q)}"> ` +
     '<button class="btn btn-default btn-sm" type="submit">Filter</button> ' +
     `<span class="mappings-hint">${Number(result.total).toLocaleString()} value set${result.total === 1 ? '' : 's'}</span></form>`;
@@ -429,7 +463,7 @@ function valueSetsPage(result, { q = '', system = '', uses = null, usedBy = null
  */
 function valueSetPage(vs, { lines, endpoint = null }) {
   const ops = vsOperationsUrl(endpoint, vs);
-  let h = `<p><code>${escape(vs.url)}</code>${vs.version ? ` version ${escape(vs.version)}` : ''}${vs.status ? ` <span class="label label-default">${escape(vs.status)}</span>` : ''}` +
+  let h = `<p><code>${escape(vs.url)}</code>${copyButton(vs.url)}${vs.version ? ` version ${escape(vs.version)}` : ''}${vs.status ? ` <span class="label label-default">${escape(vs.status)}</span>` : ''}` +
     (ops ? ` &nbsp; <a class="btn btn-primary btn-sm" href="${escape(ops)}">Definition, expansion and operations</a>` : '') + '</p>';
   const facts = [vs.publisher ? `Publisher: ${escape(vs.publisher)}` : '', vs.source ? `Source: ${escape(vs.source)}` : ''].filter(Boolean);
   if (facts.length) {
@@ -441,6 +475,7 @@ function valueSetPage(vs, { lines, endpoint = null }) {
   const title = (text, n) => `<h4 class="mappings-maps-title">${text} <span class="mappings-count">${Number(n).toLocaleString()}</span></h4>`;
   h += title('Code systems', vs.systems.length);
   h += vs.systems.length ? '<ul class="mappings-rel-list">' + vs.systems.map(s => `<li>${systemLink(s.uri, lines)}` +
+    `${s.versions && s.versions.length ? ` <span class="mappings-hint">version ${s.versions.map(contractedVersion).join(', ')}</span>` : ''}` +
     `${s.direct ? '' : ' <span class="mappings-hint">through a value set it includes</span>'}` +
     ` &middot; <a href="${escape(vsUrl({ system: s.uri }))}">value sets that depend on it</a></li>`).join('') + '</ul>' : '<p class="mappings-hint">None.</p>';
   h += title('Includes value sets', vs.imports.length);
@@ -462,7 +497,6 @@ function valueSetPage(vs, { lines, endpoint = null }) {
   return h;
 }
 
-const MAP_VISIBILITY_LABELS = { public: 'Anyone', login: 'Logged in users', managers: 'Owners and mappers' };
 
 /** One side of a group's scope: each line, and the range of its versions */
 function scopeText(uri, version, scope) {
@@ -492,7 +526,7 @@ function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], gr
   // the owners: users, then groups of users (one that is turned off gives its members nothing)
   const owned = owners.map(o => userLabel(o))
     .concat(ownerGroups.map(g => `the group ${escape(g.name)}${g.enabled ? '' : ' (turned off)'}`));
-  let h = `<p><code>${escape(map.url)}</code>${map.version ? ` version ${escape(map.version)}` : ''}${map.status ? ` <span class="label label-default">${escape(map.status)}</span>` : ''}` +
+  let h = `<p><code>${escape(map.url)}</code>${copyButton(map.url)}${map.version ? ` version ${escape(map.version)}` : ''}${map.status ? ` <span class="label label-default">${escape(map.status)}</span>` : ''}` +
     `${owned.length ? ` &nbsp; owned by ${owned.join(', ')}` : ''}</p>`;
   if (readOnly) {
     // a terminology file's map: it changes only with that code system version
@@ -948,12 +982,12 @@ function cardActions(e, at) {
 
 /** What goes beside the browser's title: the URL, Manage, and the version picker */
 function browserHeading(line, versions, { q, all, version, code, focus, axis, canManage, valueSets = null }) {
-  let h = `<span class="mappings-heading-item"><code>${escape(line.uri)}</code>`;
+  let h = `<span class="mappings-heading-item"><code>${escape(line.uri)}</code>${copyButton(line.uri)}`;
   if (canManage) {
     h += ` &nbsp; <a href="${BASE}/cs/${line.line_id}/settings">Manage</a>`;
   }
   if (valueSets) {
-    h += ` &nbsp; <a href="${escape(vsUrl({ system: line.uri }))}" title="Value sets that name this code system, or include a value set that does">` +
+    h += ` &nbsp; <a href="${escape(vsUrl({ system: line.uri, edition: line.edition }))}" title="Value sets that name this code system, or include a value set that does">` +
       `${Number(valueSets).toLocaleString()} value set${valueSets === 1 ? '' : 's'}</a>`;
   }
   h += '</span>';
@@ -1286,7 +1320,7 @@ function settingsPage(line, versions, { csrf }) {
 
 const PAGES = {
   size, valueSetsPage, valueSetPage, vsUrl, searchPage, searchAllFragment, searchUrl, elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
-  uploadPage, tasksPage, taskPage, settingsPage, viewStatusPage, csUrl, lineLabel, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION
+  uploadPage, tasksPage, taskPage, settingsPage, viewStatusPage, csUrl, lineLabel, lineContent, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION
 };
 
 /**

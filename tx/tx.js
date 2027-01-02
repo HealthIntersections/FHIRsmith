@@ -934,7 +934,7 @@ class TXModule {
     // (its requests are counted as the endpoint's, under their own name: the daily report says how many)
     const view = new TxContentBrowser(this.log, (ms) => this.countRequest(trim(endpoint.path), BROWSE_OPERATION, ms));
     try {
-      await view.start({ endpoint: trim(endpoint.path), file: settings.file, maxClosurePerConcept: settings.maxClosurePerConcept }, () => endpoint.provider || null);
+      await view.start({ endpoint: trim(endpoint.path), file: settings.file, maxClosurePerConcept: settings.maxClosurePerConcept, baseUrl: settings.baseUrl }, () => endpoint.provider || null);
     } catch (e) {
       // (its database can't be opened: the terminology server runs without its browser)
       this.log.error(`The view of ${endpoint.path}'s content could not be started: ${e.message}`);

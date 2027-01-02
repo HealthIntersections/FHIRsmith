@@ -44,6 +44,8 @@ const DIALECT = Object.freeze({
   // (backslash is LIKE's escape character already)
   likeEscape: '',
   charLength: (x) => `CHAR_LENGTH(${x})`,
+  // a text value in a column of JSON, by its path (NULL when the column isn't JSON)
+  jsonText: (x, path) => `CASE WHEN JSON_VALID(${x}) THEN JSON_UNQUOTE(JSON_EXTRACT(${x}, '${path}')) END`,
   // compared exactly, whatever the collation of what it is compared with
   exact: (x) => `(${x} COLLATE utf8mb4_bin)`,
   /** A column's values that start with a text (the column's own collation decides how exactly) */

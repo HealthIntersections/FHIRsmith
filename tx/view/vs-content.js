@@ -20,6 +20,8 @@ const MAX_CONTAINS = 10000;
 // tx.fhir.org's has is a few hundred): a value set is hostile content like any other
 const MAX_SYSTEMS = 1000;
 const MAX_IMPORTS = 1000;
+// a version longer than this is not kept (the value set names the code system without one)
+const MAX_VERSION = 200;
 
 const text = (v, max = MAX_TEXT) => (typeof v === 'string' && v ? v.slice(0, max) : null);
 
@@ -35,7 +37,8 @@ function canonicalUrl(canonical) {
  *   its jsonObj, and the package it came from
  * @returns {{url: string, version: string, resId: string|null, name: string|null, title: string|null,
  *   status: string|null, publisher: string|null, description: string|null, source: string|null,
- *   systems: string[], imports: string[]}|null} null: nothing to index (no url)
+ *   systems: Array<{uri: string, version: string}>, imports: string[]}|null} null: nothing to index
+ *   (no url). systems: each code system it names, with the version it names it at ('': none)
  */
 function extractValueSet(vs) {
   const r = vs && (vs.jsonObj || vs);
@@ -43,14 +46,19 @@ function extractValueSet(vs) {
   if (!url || url.length > MAX_URL) {
     return null;
   }
-  const systems = new Set();
+  // by uri and version (the two can't be told apart without the separator, which neither has)
+  const systems = new Map();
   const imports = new Set();
+  const addSystem = (from) => {
+    if (from && typeof from.system === 'string' && from.system && from.system.length <= MAX_URL && systems.size < MAX_SYSTEMS) {
+      const version = typeof from.version === 'string' && from.version.length <= MAX_VERSION ? from.version : '';
+      systems.set(`${from.system}\n${version}`, { uri: from.system, version });
+    }
+  };
   const compose = r.compose && typeof r.compose === 'object' ? r.compose : null;
   for (const list of compose ? [compose.include, compose.exclude] : []) {
     for (const inc of Array.isArray(list) ? list : []) {
-      if (inc && typeof inc.system === 'string' && inc.system && inc.system.length <= MAX_URL && systems.size < MAX_SYSTEMS) {
-        systems.add(inc.system);
-      }
+      addSystem(inc);
       for (const v of inc && Array.isArray(inc.valueSet) ? inc.valueSet : []) {
         const imported = typeof v === 'string' ? canonicalUrl(v) : '';
         if (imported && imported !== url && imported.length <= MAX_URL && imports.size < MAX_IMPORTS) {
@@ -68,9 +76,7 @@ function extractValueSet(vs) {
         if (++seen > MAX_CONTAINS) {
           break;
         }
-        if (c && typeof c.system === 'string' && c.system && c.system.length <= MAX_URL && systems.size < MAX_SYSTEMS) {
-          systems.add(c.system);
-        }
+        addSystem(c);
         if (c && Array.isArray(c.contains)) {
           stack.push(c.contains);
         }
@@ -80,7 +86,7 @@ function extractValueSet(vs) {
   return {
     url, version: r.version === undefined || r.version === null ? '' : String(r.version).slice(0, 200), resId: text(r.id, 200),
     name: text(r.name, 500), title: text(r.title, 500), status: text(r.status, 50), publisher: text(r.publisher, 500), description: text(r.description),
-    source: text(vs.sourcePackage, 200), systems: [...systems].sort(), imports: [...imports].sort()
+    source: text(vs.sourcePackage, 200), systems: [...systems.keys()].sort().map(k => systems.get(k)), imports: [...imports].sort()
   };
 }
 

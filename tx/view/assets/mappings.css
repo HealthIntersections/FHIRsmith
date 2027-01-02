@@ -172,3 +172,8 @@ th.mappings-sort:hover { text-decoration: underline; }
 th.mappings-sort-up::after { content: " \25B2"; font-size: 0.75em; }
 th.mappings-sort-down::after { content: " \25BC"; font-size: 0.75em; }
 .mappings-table-filter .form-control { display: inline-block; width: 320px; max-width: 100%; }
+.mappings-copy { border: 0; background: none; padding: 0 3px; color: #777; cursor: pointer; vertical-align: baseline; line-height: 1; }
+.mappings-copy:hover, .mappings-copy:focus { color: #1f5f8b; }
+.mappings-copy.mappings-copied { color: #2e7d32; }
+.mappings-copy.mappings-copied::after { content: " copied"; font-size: 11px; font-style: italic; }
+.mappings-copy.mappings-copy-failed { color: #b71c1c; }

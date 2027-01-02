@@ -307,6 +307,27 @@ describe('mappings: the view of the tx server\'s content', () => {
       const home = await get('/');
       expect(home.status).toBe(200);
       expect(home.body).toContain('http://example.org/res');
+      // one column of versions, the latest first
+      // (and no column for Manage, which nobody here can)
+      expect(home.body).toContain('<th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps</th><th>Value sets</th></tr>');
+      // what its resource says of its content; a terminology file or a provider that lists its codes has it all
+      const contents = Object.fromEntries((await b.store.lines()).map(l => [l.uri, [l.content, pages.lineContent(l)]]));
+      expect(contents['http://example.org/res']).toEqual(['complete', 'complete']);
+      expect(contents['http://example.org/listed']).toEqual(['complete', 'complete']);
+      expect(contents['http://example.org/v2'][1]).toBe('complete');
+      expect(pages.lineContent({ current_version_id: 1, content: 'fragment' })).toBe('fragment');
+      expect(pages.lineContent({ current_version_id: 1, content: 'not-present' })).toBe('complete');
+      expect(pages.homePage([{ line_id: 1, uri: 'http://example.org/x', current_version_id: 1, content: 'fragment' }], { isManagerOf: () => true }))
+        .toContain('<td>fragment</td>');
+      // the URL of a code system, a value set and a concept map can be copied
+      const COPY = (url) => `<code>${url}</code> <button type="button" class="mappings-copy" data-copy="${url}"`;
+      expect((await get(`/cs/${(await b.store.lines()).find(l => l.uri === 'http://example.org/res').line_id}`)).body).toContain(COPY('http://example.org/res'));
+      expect((await get(`/maps/${(await b.maps.maps())[0].map_id}`)).body).toContain(COPY((await b.maps.maps())[0].url));
+      expect(pages.valueSetPage({ url: 'http://example.org/vs/a"b', systems: [], imports: [], uses: [], used_by: [], maps: [] }, { lines: new Map() }))
+        .toContain('data-copy="http://example.org/vs/a&quot;b"');
+      expect((await b.store.lines()).find(l => l.uri === 'http://example.org/res').versions).toEqual(['1.1.0']);
+      expect(pages.homePage([{ line_id: 1, uri: 'http://example.org/x', versions: ['2.0.0', '1.0.0'], current_version: '2.0.0' }], { isManagerOf: () => false }))
+        .toContain('<td>2.0.0, 1.0.0</td>');
       // every link is under the endpoint: none to the mappings module's pages
       expect(home.body).not.toContain('"/mappings');
       expect(home.body).toContain('<a href="/tx/r5/browse/maps" style="color: gold">Concept Maps</a>');
@@ -491,11 +512,12 @@ describe('the view: value sets', () => {
     expect(urls(await store.list({ q: '%' }))).toEqual(['top']);
     expect((await store.list({ limit: 2, offset: 4 })).rows.length).toBe(2);
     const top = await store.detail(await id('top'));
-    expect(top.systems).toEqual([{ uri: 'http://example.org/other', direct: false }, { uri: 'http://example.org/res', direct: false }]);
+    expect(top.systems).toEqual([{ uri: 'http://example.org/other', direct: false, versions: [] }, { uri: 'http://example.org/res', direct: false, versions: [] }]);
     expect(top.imports.map(i => [i.url, !!i.held])).toEqual([['http://example.org/vs/elsewhere', false], ['http://example.org/vs/middle', true]]);
     expect([top.uses, top.used_by]).toEqual([2, 0]);
     expect((await store.detail(await id('leaf'))).maps.map(m => [m.url, m.side])).toEqual([['http://example.org/scoped', 'source']]);
-    expect([...await store.systemCounts()].sort()).toEqual([['http://example.org/deep', 1], ['http://example.org/other', 2], ['http://example.org/res', 4]]);
+    // (by the code systems that are held: the others have no page to say it on)
+    expect([...await store.systemCounts()]).toEqual([[(await b.store.lines()).find(l => l.uri === 'http://example.org/res').line_id, 4]]);
   });
 
   test('the pages: the list and its filters, a value set, and the links to them from code systems and concept maps', async () => {
@@ -553,6 +575,10 @@ describe('the view: value sets', () => {
     expect(shown('http://hl7.org/fhir/uv/ips/ValueSet/allergies-intolerances-uv-ips')).toBe('[IPS]/allergies-intolerances-uv-ips');
     // (a beginning only stands for whole path segments)
     expect(shown('http://hl7.org/fhir/ValueSets/x')).toBe('[FHIR]/ValueSets/x');
+    expect(shown('http://ihe.net/fhir/ihe.formatcode.fhir/CodeSystem/formatcode')).toBe('[IHE]/formatcode');
+    expect(shown('http://id.who.int/icd/release/11/mms')).toBe('[WHO/ICD]/release/11/mms');
+    expect(shown('http://id.who.int/icd10')).toBe('http://id.who.int/icd10');
+    expect(shown('http://hl7.org/fhir/us/core/CodeSystem/condition-category')).toBe('[FHIR/US-core]/condition-category');
   });
 
   test('a view built before there were value sets gets their tables, and keeps what it has', async () => {
@@ -574,10 +600,78 @@ describe('the view: value sets', () => {
       expect(await db.read(q => q.all('SELECT term FROM code_text_vocab'))).toEqual([]);
       expect((await db.read(q => q.all('SELECT uri FROM cs_line'))).map(r => r.uri)).toEqual(['http://example.org/kept']);
       expect(await migrate(db)).toBe(false);
+      // a view whose value sets had no versions for their code systems: they are gone through again
+      await db.write(async (q) => {
+        await q.run('DROP TABLE vs_system');
+        await q.run('CREATE TABLE vs_system (vs_id INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY (vs_id, uri)) WITHOUT ROWID');
+        await q.run("INSERT INTO value_set (url, sync_key) VALUES ('http://example.org/vs/old', 'k')");
+        await q.run("INSERT INTO vs_system (vs_id, uri) VALUES (1, 'http://snomed.info/sct')");
+        await q.run('UPDATE schema_info SET version = 6');
+      });
+      expect(await migrate(db)).toBe(false);
+      expect(await db.read(q => q.all('SELECT url, sync_key FROM value_set'))).toEqual([{ url: 'http://example.org/vs/old', sync_key: '' }]);
+      expect(await db.read(q => q.all('SELECT vs_id, uri, version, edition FROM vs_system'))).toEqual([]);
+      expect((await db.read(q => q.all('SELECT uri FROM cs_line'))).map(r => r.uri)).toEqual(['http://example.org/kept']);
       // (any older one is made again)
       await db.write(q => q.run('UPDATE schema_info SET version = 3'));
       expect(await migrate(db)).toBe(true);
       expect(await db.read(q => q.all('SELECT uri FROM cs_line'))).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  test('SNOMED CT: a value set depends on the edition whose version it names, and on every edition when it names none', async () => {
+    const { MappingsSqliteDatabase } = require('../../../tx/view/db-sqlite');
+    const { migrate } = require('../../../tx/view/schema-sqlite');
+    const { ValueSetStore } = require('../../../tx/view/vs-store');
+    const { extractValueSet } = require('../../../tx/view/vs-content');
+    const SCT = 'http://snomed.info/sct';
+    const [INT, AU, US] = ['900000000000207008', '32506021000036107', '731000124108'];
+    const db = new MappingsSqliteDatabase(path.join(dir, 'editions', 'view.db'));
+    await db.open();
+    try {
+      await migrate(db);
+      await db.write(async (q) => {
+        for (const [uri, edition] of [[SCT, INT], [SCT, AU], [SCT, US], ['http://loinc.org', '']]) {
+          await q.run("INSERT INTO cs_line (uri, edition, created) VALUES (?, ?, '2027-01-02')", [uri, edition]);
+        }
+      });
+      const lines = Object.fromEntries((await db.read(q => q.all('SELECT line_id, uri, edition FROM cs_line'))).map(l => [l.edition || l.uri, l.line_id]));
+      const sets = [
+        vs('any', include({ system: SCT })),
+        vs('au', include({ system: SCT, version: `${SCT}/${AU}` })),
+        vs('au-dated', include({ system: SCT, version: `${SCT}/${AU}/version/20261231` })),
+        vs('int', include({ system: SCT, version: `${SCT}/${INT}/version/20270101` }, { system: 'http://loinc.org', version: '2.81' })),
+        // through one it includes; and both an edition and none: any
+        vs('over-au', include({ valueSet: ['http://example.org/vs/au'] })),
+        vs('both', include({ system: SCT, version: `${SCT}/${US}` }, { system: SCT })),
+        vs('expanded-us', { expansion: { contains: [{ system: SCT, version: `${SCT}/${US}/version/20260901`, code: '1' }] } })
+      ].map(v => ({ ...extractValueSet(v), key: 'k' }));
+      expect(sets[3].systems).toEqual([{ uri: 'http://loinc.org', version: '2.81' }, { uri: SCT, version: `${SCT}/${INT}/version/20270101` }]);
+      expect(extractValueSet(vs('long', include({ system: SCT, version: 'v'.repeat(201) }))).systems).toEqual([{ uri: SCT, version: '' }]);
+      const store = new ValueSetStore(db);
+      await store.save(sets);
+      await store.buildClosure();
+      const counts = await store.systemCounts();
+      expect([counts.get(lines[INT]), counts.get(lines[AU]), counts.get(lines[US]), counts.get(lines['http://loinc.org'])]).toEqual([3, 5, 3, 1]);
+      const names = async (options) => urls(await store.list(options)).sort();
+      expect(await names({ system: SCT })).toEqual(['any', 'au', 'au-dated', 'both', 'expanded-us', 'int', 'over-au']);
+      expect(await names({ system: SCT, edition: AU })).toEqual(['any', 'au', 'au-dated', 'both', 'over-au']);
+      expect(await names({ system: SCT, edition: INT })).toEqual(['any', 'both', 'int']);
+      expect(await names({ system: SCT, edition: US })).toEqual(['any', 'both', 'expanded-us']);
+      expect(await names({ system: 'http://loinc.org' })).toEqual(['int']);
+      // each is listed with SNOMED CT once, and its page says which versions it names
+      expect((await store.list({ q: 'both' })).rows[0].systems).toEqual([SCT]);
+      const id = (await store.byUrl(['http://example.org/vs/over-au'])).get('http://example.org/vs/over-au').vs_id;
+      expect((await store.detail(id)).systems).toEqual([{ uri: SCT, direct: false, versions: [`${SCT}/${AU}`] }]);
+      // the links from an edition's code system say which edition
+      const held = new Map([[SCT, [{ line_id: lines[INT], uri: SCT, edition: INT, title: 'International' }, { line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }]]]);
+      expect(pages.homePage([{ line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }], { isManagerOf: () => false, valueSets: counts }))
+        .toContain(`<a href="/mappings/vs?system=http%3A%2F%2Fsnomed.info%2Fsct&amp;edition=${AU}">5</a>`);
+      const listed = pages.valueSetsPage(await store.list({ system: SCT, edition: AU }), { system: SCT, edition: AU, lines: held });
+      expect(listed).toContain(`depend on <a href="/mappings/cs/${lines[AU]}" title="http://snomed.info/sct">Australian</a>`);
+      expect(listed).toContain(`<input type="hidden" name="edition" value="${AU}">`);
     } finally {
       await db.close();
     }
@@ -649,6 +743,71 @@ describe('the view: value sets', () => {
     }
   });
 
+  test('crawlers: a sitemap of the code systems, value sets and concept maps, and no searches or later pages of a list', async () => {
+    const zlib = require('zlib');
+    // (as get, with the headers a page sets, and the address a request came to)
+    const fetch = (url, host = 'tx.example.org') => new Promise((resolve, reject) => {
+      const headers = {};
+      const res = { locals: {}, statusCode: 200, req: { url }, status(c) { this.statusCode = c; return this; }, type(t) { headers['content-type'] = t; return this; },
+        send(body) { resolve({ status: this.statusCode, body, headers }); }, setHeader(k, v) { headers[k.toLowerCase()] = v; }, getHeader() {} };
+      b.router.handle({ method: 'GET', url, headers: {}, protocol: 'https', get: () => host, query: Object.fromEntries(new URL(url, 'http://localhost').searchParams) },
+        res, (e) => (e ? reject(e) : resolve({ status: 0, body: '' })));
+    });
+    const locs = (xml) => [...String(xml).matchAll(/<loc>([^<]*)<\/loc>/g)].map(m => m[1]);
+    const line = (await b.store.lines())[0];
+    const sets = await b.valueSets.ids();
+    const maps = await b.maps.maps();
+    const expected = ['', '/vs', '/maps', ...(await b.store.lines()).map(l => `/cs/${l.line_id}`), ...sets.map(id => `/vs/${id}`), ...maps.map(m => `/maps/${m.map_id}`)]
+      .map(p => `https://tx.example.org/tx/r5/browse${p}`);
+    expect(sets.length).toBeGreaterThan(3);
+    expect(maps.length).toBeGreaterThan(0);
+    b.sitemapSize = 4;
+    b.sitemap = null;
+    try {
+      const index = await fetch('/sitemap.xml');
+      expect([index.status, index.headers['content-type'], index.headers['x-robots-tag']]).toEqual([200, 'application/xml', undefined]);
+      const files = Math.ceil(expected.length / 4);
+      expect(locs(index.body)).toEqual(Array.from({ length: files }, (_, i) => `https://tx.example.org/tx/r5/browse/sitemap-${i + 1}.xml.gz`));
+      const all = [];
+      for (let n = 1; n <= files; n++) {
+        const part = await fetch(`/sitemap-${n}.xml.gz`);
+        expect([part.status, part.headers['content-type']]).toEqual([200, 'application/gzip']);
+        all.push(...locs(zlib.gunzipSync(part.body).toString('utf8')));
+      }
+      expect(all).toEqual(expected);
+      expect((await fetch(`/sitemap-${files + 1}.xml.gz`)).status).toBe(404);
+      expect((await fetch('/sitemap-0.xml.gz')).status).toBe(404);
+      // the configured address, whatever the request says; else at most two addresses are kept
+      b.baseUrl = 'https://tx.fhir.org/';
+      expect(locs((await fetch('/sitemap.xml', 'evil.example')).body)[0]).toBe('https://tx.fhir.org/tx/r5/browse/sitemap-1.xml.gz');
+      b.baseUrl = '';
+      await fetch('/sitemap.xml', 'b.example');
+      expect(locs((await fetch('/sitemap.xml', 'c.example&<')).body)[0]).toBe('https://c.example&amp;&lt;/tx/r5/browse/sitemap-1.xml.gz');
+      expect(new Set([...b.sitemap.files.keys()].map(k => k.split(' ')[0])).size).toBe(2);
+    } finally {
+      b.sitemapSize = 50000;
+      b.baseUrl = '';
+      b.sitemap = null;
+    }
+
+    // a search and a later page say they aren't for crawlers; the pages of the sitemap don't
+    const META = '<meta name="robots" content="noindex, nofollow"/>';
+    for (const url of ['/vs?q=leaf', '/vs?offset=100', '/vs?system=http%3A%2F%2Fexample.org%2Fres&q=', `/maps/${maps[0].map_id}?offset=0`, `/cs/${line.line_id}?q=x`, '/search?q=x']) {
+      const page = await fetch(url);
+      expect([url, page.status, page.headers['x-robots-tag'], page.body.includes(META)]).toEqual([url, 200, 'noindex, nofollow', true]);
+    }
+    for (const url of ['/', '/vs', '/maps', `/vs/${sets[0]}`, `/maps/${maps[0].map_id}`, `/cs/${line.line_id}`, '/vs?system=http%3A%2F%2Fexample.org%2Fres']) {
+      const page = await fetch(url);
+      expect([url, page.status, page.headers['x-robots-tag'], page.body.includes(META)]).toEqual([url, 200, undefined, false]);
+    }
+    // (the parts of a page that are fetched on their own)
+    expect((await fetch(`/cs/${line.line_id}/search`)).headers['x-robots-tag']).toBe('noindex, nofollow');
+    const { DEFAULT_ROBOTS_TXT } = require('../../../library/server/robots');
+    for (const rule of ['/*/browse*?q=', '/*/browse*&q=', '/*/browse*?offset=', '/*/browse*&offset=']) {
+      expect(DEFAULT_ROBOTS_TXT).toContain(`Disallow: ${rule}\n`);
+    }
+  });
+
   test('more requests at once than the pages take are told to come back', async () => {
     const { MAX_IN_FLIGHT } = require('../../../tx/view/browser');
     const was = b.inFlight;
@@ -701,7 +860,8 @@ describe('the view: value sets', () => {
     expect(urls(await store.list({ system: 'http://example.org/new' })).sort()).toEqual(['fresh', 'leaf', 'middle']);
     expect(urls(await store.list({ system: 'http://example.org/res' }))).toEqual(['expanded']);
     // (the counts the code system list shows are worked out again)
-    expect((await b.valueSetCounts()).get('http://example.org/new')).toBe(3);
+    const resLine = (await b.store.lines()).find(l => l.uri === 'http://example.org/res').line_id;
+    expect((await b.valueSetCounts()).get(resLine)).toBe(1);
     // a provider that can't be read: it is said, and nothing is taken out
     provider.valueSetProviders[0].scanAllValueSets = async () => { throw new Error('database is closed'); };
     signature = 'c';

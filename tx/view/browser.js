@@ -23,6 +23,7 @@
 
 const express = require('express');
 const path = require('path');
+const zlib = require('zlib');
 const htmlServer = require('../../library/html/html-server');
 const folders = require('../../library/server/folder-setup');
 const pages = require('./pages');
@@ -115,9 +116,9 @@ class TerminologyBrowser {
   }
 
   /**
-   * How many value sets depend on each code system, by its URL; null where there are no value
+   * How many value sets depend on each code system, by its line; null where there are no value
    * sets to browse (the mappings module)
-   * @returns {Promise<Map<string, number>|null>}
+   * @returns {Promise<Map<number, number>|null>}
    */
   async valueSetCounts() {
     return null;
@@ -161,6 +162,10 @@ class TerminologyBrowser {
     html = html.replace('</h2>[%mappings-heading%]', () => '</h2>' + heading);
     if (refresh) {
       html = html.replace('</head>', '<meta http-equiv="refresh" content="3"></head>');
+    }
+    // (a search or a later page of a list: not for crawlers, which the sitemap leads to the rest)
+    if (res.locals.noindex) {
+      html = html.replace('</head>', `${ROBOTS_META}</head>`);
     }
     res.status(status).type('html').send(html);
   }
@@ -290,7 +295,7 @@ class TerminologyBrowser {
       resultsHtml: await this.resultsHtml(line, s, searched, user),
       detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' : this.pages.detailFragment(detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
     }), { contextLink: this.navFor(user), heading: this.pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri),
-      valueSets: valueSets ? valueSets.get(line.uri) || 0 : null }) });
+      valueSets: valueSets ? valueSets.get(line.line_id) || 0 : null }) });
   }
 
   /**
@@ -464,6 +469,31 @@ const VIEW_SEGMENT = 'browse';
 // rather than queue behind them without limit
 const MAX_IN_FLIGHT = 24;
 
+// Crawlers: a search (?q=) and a later page of a list (?offset=) are not for them, nor the parts
+// of a page that are fetched on their own. Those say noindex, nofollow, and the server's
+// robots.txt disallows them (library/server/robots.js). Everything else is theirs to read, and
+// <endpoint>/browse/sitemap.xml names the page of each code system, value set and concept map:
+// an index of the files sitemap-1.xml.gz ..., SITEMAP_SIZE pages each (the protocol's most).
+// Built when first asked for and kept until the view is next updated, for at most SITEMAP_BASES
+// public addresses (a sitemap's URLs are absolute: from modules.tx.view.baseUrl, else the
+// request's own address)
+const ROBOTS = 'noindex, nofollow';
+const ROBOTS_META = `<meta name="robots" content="${ROBOTS}"/>`;
+const NOT_FOR_ROBOTS = ['q', 'offset'];
+const SITEMAP_SIZE = 50000;
+const SITEMAP_BASES = 2;
+
+function xmlEscape(s) {
+  const chars = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+  let out = '';
+  for (const c of String(s)) {
+    out += chars[c] || c;
+  }
+  return out;
+}
+
+const gzip = (text) => new Promise((resolve, reject) => zlib.gzip(text, (err, out) => (err ? reject(err) : resolve(out))));
+
 class TxContentBrowser extends TerminologyBrowser {
   /**
    * @param {Object} log
@@ -483,6 +513,10 @@ class TxContentBrowser extends TerminologyBrowser {
     this.valueSets = null;
     // how many value sets depend on each code system: worked out when asked for, again after each update
     this.vsCounts = null;
+    this.baseUrl = '';
+    this.sitemapSize = SITEMAP_SIZE;
+    // the sitemap, while the view is as it was: {paths: Promise<string[]>, files: Map<string, Promise>}
+    this.sitemap = null;
   }
 
   get pages() {
@@ -500,12 +534,14 @@ class TxContentBrowser extends TerminologyBrowser {
 
   /**
    * Start building the view, and set the pages up
-   * @param {{endpoint: string, file?: string, maxClosurePerConcept?: number}} settings - endpoint:
-   *   the path of the tx endpoint whose content it is (the pages are at <endpoint>/browse)
+   * @param {{endpoint: string, file?: string, maxClosurePerConcept?: number, baseUrl?: string}} settings - endpoint:
+   *   the path of the tx endpoint whose content it is (the pages are at <endpoint>/browse); baseUrl:
+   *   the server's public address, for the sitemap
    * @param {function(): Object|null} provider - that endpoint's provider (tx/provider.js)
    */
   async start(settings, provider) {
     this.endpoint = settings.endpoint;
+    this.baseUrl = typeof settings.baseUrl === 'string' ? settings.baseUrl : '';
     this.base = `${settings.endpoint}/${VIEW_SEGMENT}`;
     this.pagesThere = pages.at(this.base);
     this.view = new TxView({
@@ -515,6 +551,7 @@ class TxContentBrowser extends TerminologyBrowser {
       provider,
       onUpdated: async () => {
         this.vsCounts = null;
+        this.sitemap = null;
         this.refreshDbSize();
       }
     });
@@ -539,8 +576,13 @@ class TxContentBrowser extends TerminologyBrowser {
   setupRoutes() {
     const r = this.router;
     // (counted: not the page that says the content is being indexed, which asks again every 3 seconds)
-    const h = (fn, counted = true) => (req, res, next) => {
+    // (robots: never for crawlers, whatever is asked for)
+    const h = (fn, counted = true, robots = false) => (req, res, next) => {
       res.locals.mappingsStart = Date.now();
+      if (robots || NOT_FOR_ROBOTS.some(name => req.query && req.query[name] !== undefined)) {
+        res.locals.noindex = true;
+        res.setHeader('X-Robots-Tag', ROBOTS);
+      }
       if (this.inFlight >= MAX_IN_FLIGHT) {
         res.setHeader('Retry-After', '5');
         return this.sendError(res, 503, 'The terminology browser is busy: try again in a few seconds');
@@ -563,17 +605,111 @@ class TxContentBrowser extends TerminologyBrowser {
     r.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '1h' }));
     r.get('/status', h(this.status));
     r.use((req, res, next) => (this.view.state.ready ? next() : h(this.status, false)(req, res, next)));
+    r.get('/sitemap.xml', h(this.sitemapIndex, false));
+    r.get(/^\/sitemap-(\d{1,6})\.xml\.gz$/, h(this.sitemapPart, false));
     r.get('/', h(this.home));
     r.get('/maps', h(this.mapsList));
     r.get('/maps/:map', h(this.mapPage));
     r.get('/vs', h(this.valueSetsList));
     r.get('/vs/:vs', h(this.valueSetPage));
     r.get('/search', h(this.searchAllPage));
-    r.get('/search/results', h(this.searchAllResults));
+    r.get('/search/results', h(this.searchAllResults, true, true));
     r.get('/cs/:line', h(this.browse));
-    r.get('/cs/:line/search', h(this.searchFragment));
-    r.get('/cs/:line/code', h(this.codeFragment));
+    r.get('/cs/:line/search', h(this.searchFragment, true, true));
+    r.get('/cs/:line/code', h(this.codeFragment, true, true));
     r.use((req, res) => this.sendError(res, 404, 'No such page'));
+  }
+
+  // ---- the sitemap ----
+
+  /** The public address the sitemap's URLs start with (no / at its end) */
+  sitemapBase(req) {
+    const base = this.baseUrl || `${req.protocol}://${req.get('host')}`;
+    let end = base.length;
+    while (end > 0 && base[end - 1] === '/') {
+      end--;
+    }
+    return base.substring(0, end);
+  }
+
+  sitemapState() {
+    if (this.sitemap === null) {
+      this.sitemap = { paths: null, files: new Map() };
+    }
+    return this.sitemap;
+  }
+
+  /** The pages a crawler is led to, under the pages' base: the lists, then each code system, value set and concept map */
+  sitemapPaths() {
+    const state = this.sitemapState();
+    if (state.paths === null) {
+      const paths = (async () => {
+        const lines = (await this.store.lines()).filter(l => this.canView(null, l));
+        const sets = await this.valueSets.ids();
+        const maps = await this.visibleMaps(null);
+        return ['', '/vs', '/maps', ...lines.map(l => `/cs/${l.line_id}`), ...sets.map(id => `/vs/${id}`), ...maps.map(m => `/maps/${m.map_id}`)];
+      })();
+      state.paths = paths;
+      paths.catch(() => {
+        if (state.paths === paths) {
+          state.paths = null;
+        }
+      });
+    }
+    return state.paths;
+  }
+
+  /** A file of the sitemap, built once (an address) and kept: {body, type}, or null when there is no such file */
+  sitemapFile(name, base, build) {
+    const state = this.sitemapState();
+    const key = `${base} ${name}`;
+    let file = state.files.get(key);
+    if (!file) {
+      file = build();
+      const bases = new Set([...state.files.keys()].map(k => k.split(' ')[0]));
+      if (bases.has(base) || bases.size < SITEMAP_BASES) {
+        state.files.set(key, file);
+        file.catch(() => state.files.delete(key));
+      }
+    }
+    return file;
+  }
+
+  async sendSitemap(res, file) {
+    const result = await file;
+    if (!result) {
+      res.status(404).type('text/plain').send('No such sitemap file');
+      return;
+    }
+    res.setHeader('Content-Type', result.type);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(result.body);
+  }
+
+  async sitemapIndex(req, res) {
+    const base = this.sitemapBase(req);
+    await this.sendSitemap(res, this.sitemapFile('index', base, async () => {
+      const files = Math.ceil((await this.sitemapPaths()).length / this.sitemapSize);
+      let xml = '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
+      for (let n = 1; n <= files; n++) {
+        xml += `<sitemap><loc>${xmlEscape(`${base}${this.base}/sitemap-${n}.xml.gz`)}</loc></sitemap>\n`;
+      }
+      return { body: xml + '</sitemapindex>\n', type: 'application/xml' };
+    }));
+  }
+
+  async sitemapPart(req, res) {
+    const base = this.sitemapBase(req);
+    const n = Number(req.params[0]);
+    await this.sendSitemap(res, this.sitemapFile(String(n), base, async () => {
+      const paths = (await this.sitemapPaths()).slice((n - 1) * this.sitemapSize, n * this.sitemapSize);
+      if (n < 1 || !paths.length) {
+        return null;
+      }
+      const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        paths.map(p => `<url><loc>${xmlEscape(`${base}${this.base}${p}`)}</loc></url>\n`).join('') + '</urlset>\n';
+      return { body: await gzip(xml), type: 'application/gzip' };
+    }));
   }
 
   async valueSetCounts() {
@@ -610,7 +746,7 @@ class TxContentBrowser extends TerminologyBrowser {
 
   /**
    * The value sets: ?q= words of the name, title or URL; ?system=<code system URL>: those that
-   * depend on it; ?uses=<value set>: those that depend on it; ?usedby=<value set>: those it
+   * depend on it (&edition=<module id>: on that edition of SNOMED CT); ?uses=<value set>: those that depend on it; ?usedby=<value set>: those it
    * depends on (each at any depth of inclusion); ?offset=
    */
   async valueSetsList(req, res) {
@@ -628,9 +764,10 @@ class TxContentBrowser extends TerminologyBrowser {
     }
     const q = text(req.query.q, 200);
     const system = text(req.query.system, 1024);
-    const result = await this.valueSets.list({ q, system, uses: named.uses ? named.uses.vs_id : null, usedBy: named.usedby ? named.usedby.vs_id : null,
+    const edition = system && number(req.query.edition) ? text(req.query.edition, 32) : '';
+    const result = await this.valueSets.list({ q, system, edition, uses: named.uses ? named.uses.vs_id : null, usedBy: named.usedby ? named.usedby.vs_id : null,
       offset: number(req.query.offset) });
-    this.render(res, 'Value Sets', this.pages.valueSetsPage(result, { q, system, uses: named.uses, usedBy: named.usedby, lines: await this.linesByUri(), endpoint: this.endpoint }));
+    this.render(res, 'Value Sets', this.pages.valueSetsPage(result, { q, system, edition, uses: named.uses, usedBy: named.usedby, lines: await this.linesByUri(), endpoint: this.endpoint }));
   }
 
   async valueSetPage(req, res) {

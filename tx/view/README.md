@@ -25,13 +25,19 @@ A code's parents and children are listed under its details here, before the maps
 `<endpoint>/browse/vs` (Value Sets, in the menu) lists the value sets, a page at a time, filtered
 by the server (there are too many for the page to do it): `q`, words of the name, title or URL;
 `system=<code system URL>`, the value sets that depend on a code system (they name it, or include
-a value set that does, at any depth); `uses=<value set>`, the value sets that depend on a value
+a value set that does, at any depth; with `edition=<module id>`, on that edition of SNOMED CT);
+`uses=<value set>`, the value sets that depend on a value
 set (the same closure); `usedby=<value set>`, the value sets it depends on. The code system list
 and a code system's page say how many value sets depend on it, and link to them. A value set's
 page (`<endpoint>/browse/vs/<n>`) has the code systems it takes codes from, the value sets it
 includes, how many depend on it, the concept maps it is the source or target scope of, and a
 link to the endpoint's own page for it (`<endpoint>/ValueSet/<id>`: its definition, expansion
 and operations). A concept map's page links to the value sets of its scopes.
+
+SNOMED CT is held an edition at a time, and a value set depends on an edition by the version it
+names SNOMED CT at (`compose.include.version`, or an expansion's): the edition of that version,
+or every edition when it names no version. So the editions' counts differ, and each edition's
+links list its own.
 
 The view holds one row a value set URL: the version the server gives when asked for the URL
 alone, from the first provider that has it. It holds what a value set is known by and what its
@@ -43,10 +49,28 @@ compose names (an expansion's code systems, when there is no compose), not its c
     "enabled": true,
     "endpoint": "/tx/r5",            // optional: the first R5 endpoint; the pages are at /tx/r5/browse
     "file": "/data/view.db",         // optional: tx-view/view.db in the data directory
-    "maxClosurePerConcept": 100      // optional: the largest hierarchy closure, in rows a concept (default 100)
+    "maxClosurePerConcept": 100,     // optional: the largest hierarchy closure, in rows a concept (default 100)
+    "baseUrl": "https://tx.example.org" // optional: the server's public address, for the sitemap
   }
 }
 ```
+
+## Crawlers
+
+The pages are open to crawlers, except a search (`q=`) and a later page of a list (`offset=`), in
+any page, and the parts of a page that are fetched on their own (`search/results`,
+`cs/<n>/search`, `cs/<n>/code`). Those are sent with `X-Robots-Tag: noindex, nofollow` (and the
+same in the page), and the server's default `/robots.txt` disallows them. That keeps out the
+crawlers that do as they are asked; the ones that don't meet the limits below.
+
+`<endpoint>/browse/sitemap.xml` leads crawlers to the rest: a sitemap index of
+`sitemap-1.xml.gz`, ... (50,000 pages each), naming the three lists and the page of each code
+system, value set and concept map (not each code). It is built when first asked for and kept
+until the view is next updated. A sitemap's URLs are absolute: they start with `baseUrl`, or
+without it the address the request came to (right only behind a proxy that passes the host and
+scheme on; two such addresses are kept). The server's default `/robots.txt` names the sitemap
+(a `Sitemap:` line, at the same address); a `robots.txt` of your own in `server.webBase` replaces
+the default, and has to name it itself.
 
 The pages read a SQLite file (the tables in `schema-sqlite.js`), built by a background
 thread (`view.js`, `view-worker.js`) from the endpoint's content, in this order:

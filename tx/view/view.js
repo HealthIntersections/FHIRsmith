@@ -93,6 +93,16 @@ const PATH_ENDS = ' \t\n\r\'"`()<>,;';
  * @param {string} text
  * @returns {string}
  */
+/** What a code system provider says of how much of the code system it has (complete, unless it says otherwise) */
+function contentOf(p) {
+  try {
+    const mode = p.contentMode();
+    return typeof mode === 'string' && mode && mode.length <= 32 ? mode : 'complete';
+  } catch (e) {
+    return 'complete';
+  }
+}
+
 function publicText(text) {
   const s = String(text);
   let out = '';
@@ -674,7 +684,7 @@ class TxView {
     }
     return { digest: digest.digest('hex'), maps, content: {
       header: { url, version, versionAlgorithm: null, name, title: name, status: 'active', releaseDate: null, hierarchyMeaning: edges.length ? 'is-a' : null,
-        isA: edges.length > 0, resource: JSON.stringify({ resourceType: 'CodeSystem', url, version, name, status: 'active', content: 'not-present' }) },
+        isA: edges.length > 0, resource: JSON.stringify({ resourceType: 'CodeSystem', url, version, name, status: 'active', content: contentOf(p) }) },
       properties, concepts, edges
     } };
   }

@@ -113,12 +113,33 @@ class CodeSystemStore {
 
   // ---- reading ----
 
-  /** Every line, with its current version and how many versions are ready */
+  /**
+   * Every line, with its current version (and the content its resource declares: complete,
+   * fragment...), how many versions are ready, and those versions, the latest first (versions:
+   * the version strings)
+   */
   async lines() {
-    return this.db.read(q => q.all(`SELECT l.*, v.version AS current_version, v.title AS current_title, v.concept_count,
+    const [lines, versions] = await this.db.read(async q => [await this.linesOnly(q),
+      await q.all('SELECT version_id, line_id, version, version_algorithm FROM cs_version WHERE state = ?', [STATE.READY])]);
+    const byLine = new Map();
+    for (const v of versions) {
+      if (!byLine.has(v.line_id)) {
+        byLine.set(v.line_id, []);
+      }
+      byLine.get(v.line_id).push(v);
+    }
+    for (const l of lines) {
+      l.versions = releaseOrder(byLine.get(l.line_id) || []).reverse().map(v => v.version);
+    }
+    return lines;
+  }
+
+  async linesOnly(q) {
+    return q.all(`SELECT l.*, v.version AS current_version, v.title AS current_title, v.concept_count,
+        ${this.db.dialect.jsonText('v.resource', '$.content')} AS content,
         (SELECT COUNT(*) FROM cs_version x WHERE x.line_id = l.line_id AND x.state = ?) AS version_count
       FROM cs_line l LEFT JOIN cs_version v ON v.version_id = l.current_version_id
-      ORDER BY LOWER(COALESCE(NULLIF(l.title, ''), l.uri)), l.uri, l.edition`, [STATE.READY]));
+      ORDER BY LOWER(COALESCE(NULLIF(l.title, ''), l.uri)), l.uri, l.edition`, [STATE.READY]);
   }
 
   async line(lineId) {

@@ -454,6 +454,7 @@ Each module has its own entry under `modules`, documented with the module:
 | Module | Configuration |
 |---|---|
 | `tx` - terminology server | [tx/README.md](tx/README.md#configuration) |
+| `tx.view` - the terminology browser: the code systems, value sets and concept maps a tx endpoint has loaded, at `<endpoint>/browse` (`"view": { "enabled": true }` in the `tx` entry; off by default) | [tx/view/README.md](tx/view/README.md) |
 | `registry` - terminology server registry | [registry/documentation/configuration.md](registry/documentation/configuration.md) |
 | `packages` - package server | [packages/readme.md](packages/readme.md) |
 | `shl` - SMART Health Links | [shl/readme.md](shl/readme.md) |

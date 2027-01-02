@@ -3,6 +3,7 @@
 // in it by their value), and cells with data-sort by that number. With data-filter="{key}" it has
 // a filter box above it, kept in localStorage under that key; a row matches on its text and its
 // data-filter-text.
+// And, on every page, the buttons that copy a URL (button.mappings-copy).
 (function () {
   'use strict';
   var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -118,6 +119,50 @@
   function init() {
     Array.prototype.forEach.call(document.querySelectorAll('table.mappings-sortable'), setUp);
   }
+
+  // A button.mappings-copy copies its data-copy (a URL) to the clipboard, and says so for a moment
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    // (a page that isn't served securely has no clipboard API)
+    return new Promise(function (resolve, reject) {
+      var box = document.createElement('textarea');
+      box.value = text;
+      box.setAttribute('readonly', '');
+      box.style.position = 'fixed';
+      box.style.opacity = '0';
+      document.body.appendChild(box);
+      box.select();
+      var done = false;
+      try {
+        done = document.execCommand('copy');
+      } catch (e) {
+        done = false;
+      }
+      document.body.removeChild(box);
+      return done ? resolve() : reject(new Error('not copied'));
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest ? e.target.closest('button.mappings-copy') : null;
+    if (!button) {
+      return;
+    }
+    e.preventDefault();
+    var title = button.getAttribute('data-title') || button.getAttribute('title') || '';
+    button.setAttribute('data-title', title);
+    var say = function (text, cls) {
+      button.setAttribute('title', text);
+      button.classList.add(cls);
+      setTimeout(function () {
+        button.setAttribute('title', title);
+        button.classList.remove(cls);
+      }, 1500);
+    };
+    copyText(button.getAttribute('data-copy') || '').then(function () { say('Copied', 'mappings-copied'); }, function () { say('Could not copy', 'mappings-copy-failed'); });
+  });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {

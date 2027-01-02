@@ -384,7 +384,9 @@
       // a browser for the code systems and concept maps an endpoint has loaded, at
       // <endpoint>/browse: a SQLite copy built in the background after the server starts
       // ("file"; default tx-view/view.db in the data directory), from "endpoint" (default: the
-      // first R5 one). See tx/view/README.md
+      // first R5 one). "baseUrl": the server's public address, which the URLs in the pages'
+      // sitemap (<endpoint>/browse/sitemap.xml) start with; without it, the request's own
+      // address. See tx/view/README.md
       // "view": { "enabled": true },
       // publish the library source above at <endpoint>/library, so users can see what this
       // server actually loads. One URL, content negotiated: a browser gets a formatted page

@@ -43,6 +43,8 @@ const DIALECT = Object.freeze({
   // (LIKE has no escape character unless it is given one)
   likeEscape: " ESCAPE '\\'",
   charLength: (x) => `LENGTH(${x})`,
+  // a text value in a column of JSON, by its path (NULL when the column isn't JSON)
+  jsonText: (x, path) => `CASE WHEN json_valid(${x}) THEN json_extract(${x}, '${path}') END`,
   // columns compare exactly unless they are declared otherwise
   exact: (x) => x,
   /**

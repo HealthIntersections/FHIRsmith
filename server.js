@@ -61,7 +61,7 @@ const memoryGuard = require('./library/monitor/memory-guard');
 const { applyKeepAliveTimeouts } = require('./library/server/keep-alive');
 const { countStaticResponses } = require('./library/server/static-response-stats');
 const { staticFiles: staticFilesRouter, staticMaxAge } = require('./library/server/static-files');
-const { defaultRobotsTxt } = require('./library/server/robots');
+const { defaultRobotsTxt, configuredSitemaps } = require('./library/server/robots');
 const { trimNativeMemory } = require('./library/monitor/native-memory');
 const { NpmAudit } = require('./library/security/npm-audit');
 const { createHtmlBotChallenge } = require('./library/security/html-bot-challenge');
@@ -1043,7 +1043,7 @@ const staticFiles = staticFilesRouter(path.join(__dirname, 'static'),
   config.server?.webBase ? path.resolve(config.server.webBase) : null, staticMaxAge(config.server));
 app.use(countStaticResponses(staticFiles, () => { stats.staticRequestCount++; }));
 // Default /robots.txt (after staticFiles so server.webBase/robots.txt overrides it)
-app.get('/robots.txt', defaultRobotsTxt(staticMaxAge(config.server)));
+app.get('/robots.txt', defaultRobotsTxt(staticMaxAge(config.server), configuredSitemaps(config)));
 
 // The status panel's figures, machine-readable (cluster.md, "Status"). Under /dashboard, so the
 // memory guard never refuses it. On the master under the launcher: the launcher's snapshot of

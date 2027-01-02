@@ -17,6 +17,7 @@
  */
 
 const { likeEscape, STATE } = require('./cs-store');
+const { snomedEdition, SNOMED } = require('./cm-store');
 
 const PAGE = 100;
 const MAX_PAGE = 500;
@@ -31,8 +32,17 @@ const chunks = (list) => Array.from({ length: Math.ceil(list.length / CHUNK) }, 
 const marks = (list) => list.map(() => '?').join(',');
 
 // the value sets that depend on a code system: those that name it, and those that import (at any depth) one that does
-const USES_SYSTEM = `(SELECT s.vs_id FROM vs_system s WHERE s.uri = ?
-  UNION SELECT c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id WHERE s.uri = ?)`;
+// (with an edition, of SNOMED CT: those that name that edition's version, or no version at all,
+// which is any edition)
+const NAMES_SYSTEM = "s.uri = ? AND (? = '' OR s.edition = '' OR s.edition = ?)";
+const USES_SYSTEM = `(SELECT s.vs_id FROM vs_system s WHERE ${NAMES_SYSTEM}
+  UNION SELECT c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id WHERE ${NAMES_SYSTEM})`;
+
+/** The SNOMED CT edition a value set names, by the version it names SNOMED CT at ('': any, or not SNOMED CT) */
+function editionOf(uri, version) {
+  const edition = uri === SNOMED && version ? snomedEdition(version) : null;
+  return edition && edition.length <= 32 ? edition : '';
+}
 
 class ValueSetStore {
   /** @param {import('./db-sqlite').MappingsSqliteDatabase} db */
@@ -68,7 +78,7 @@ class ValueSetStore {
           id = (await q.run('INSERT INTO value_set (url, version, res_id, name, title, status, publisher, description, source, sync_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [r.url, ...values])).lastId;
         }
-        await q.insertMany('vs_system', ['vs_id', 'uri'], r.systems.map(uri => [id, uri]));
+        await q.insertMany('vs_system', ['vs_id', 'uri', 'version', 'edition'], r.systems.map(s => [id, s.uri, s.version || '', editionOf(s.uri, s.version)]));
         await q.insertMany('vs_import', ['vs_id', 'url'], r.imports.map(url => [id, url]));
       }
     });
@@ -107,6 +117,11 @@ class ValueSetStore {
 
   // ---- reading ----
 
+  /** Every value set's id, in order (the sitemap) */
+  async ids() {
+    return (await this.db.read(q => q.all('SELECT vs_id FROM value_set ORDER BY vs_id'))).map(r => r.vs_id);
+  }
+
   async count() {
     return Number((await this.db.read(q => q.get('SELECT COUNT(*) AS n FROM value_set'))).n);
   }
@@ -139,6 +154,8 @@ class ValueSetStore {
    * @param {string} [options.q] - words, each in the URL, the name or the title (any case)
    * @param {string} [options.system] - only those that depend on this code system: that name it,
    *   or import (at any depth) a value set that does
+   * @param {string} [options.edition] - with system, SNOMED CT: only those that depend on this
+   *   edition (its module id): that name a version of it, or name SNOMED CT without a version
    * @param {number} [options.uses] - only those that depend on this value set (at any depth)
    * @param {number} [options.usedBy] - only those this value set depends on (at any depth)
    * @param {number} [options.offset]
@@ -159,7 +176,8 @@ class ValueSetStore {
     }
     if (options.system) {
       where.push(`v.vs_id IN ${USES_SYSTEM}`);
-      args.push(options.system, options.system);
+      const edition = options.edition || '';
+      args.push(options.system, edition, edition, options.system, edition, edition);
     }
     if (options.uses) {
       where.push('v.vs_id IN (SELECT c.vs_id FROM vs_closure c WHERE c.uses_id = ?)');
@@ -180,7 +198,7 @@ class ValueSetStore {
         r.systems = [];
       }
       for (const part of chunks(rows.map(r => r.vs_id))) {
-        for (const s of await q.all(`SELECT vs_id, uri FROM vs_system WHERE vs_id IN (${marks(part)}) ORDER BY uri`, part)) {
+        for (const s of await q.all(`SELECT DISTINCT vs_id, uri FROM vs_system WHERE vs_id IN (${marks(part)}) ORDER BY uri`, part)) {
           byId.get(s.vs_id).systems.push(s.uri);
         }
       }
@@ -190,8 +208,9 @@ class ValueSetStore {
 
   /**
    * A value set with what it depends on and what depends on it
-   * @returns {Promise<Object|null>} the row, with systems ([{uri, direct}]: direct if the value
-   *   set itself names it, else it is one a value set it depends on names), imports ([{url,
+   * @returns {Promise<Object|null>} the row, with systems ([{uri, direct, versions}]: direct if the value
+   *   set itself names it, else it is one a value set it depends on names; versions: the versions
+   *   it is named at, none if it is never named at one), imports ([{url,
    *   held}]: what it imports itself; held: the value set, if it is here), uses and used_by
    *   (how many value sets it depends on, and depend on it, at any depth), and maps (the ready
    *   concept maps it is the source or target scope of: [{map_id, url, name, title, side}])
@@ -202,9 +221,20 @@ class ValueSetStore {
       if (!vs) {
         return null;
       }
-      const direct = (await q.all('SELECT uri FROM vs_system WHERE vs_id = ?', [id])).map(r => r.uri);
-      const indirect = (await q.all('SELECT DISTINCT s.uri FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id WHERE c.vs_id = ?', [id])).map(r => r.uri);
-      vs.systems = [...new Set([...direct, ...indirect])].sort().map(uri => ({ uri, direct: direct.includes(uri) }));
+      const named = [...(await q.all('SELECT uri, version, 1 AS direct FROM vs_system WHERE vs_id = ?', [id])),
+        ...(await q.all('SELECT DISTINCT s.uri, s.version, 0 AS direct FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id WHERE c.vs_id = ?', [id]))];
+      const systems = new Map();
+      for (const r of named) {
+        if (!systems.has(r.uri)) {
+          systems.set(r.uri, { uri: r.uri, direct: false, versions: new Set() });
+        }
+        const s = systems.get(r.uri);
+        s.direct = s.direct || !!r.direct;
+        if (r.version) {
+          s.versions.add(r.version);
+        }
+      }
+      vs.systems = [...systems.keys()].sort().map(uri => ({ ...systems.get(uri), versions: [...systems.get(uri).versions].sort() }));
       vs.imports = (await q.all(`SELECT i.url, v.vs_id, v.name, v.title FROM vs_import i LEFT JOIN value_set v ON v.url = i.url
         WHERE i.vs_id = ? ORDER BY i.url`, [id])).map(r => ({ url: r.url, held: r.vs_id ? { vs_id: r.vs_id, name: r.name, title: r.title } : null }));
       vs.uses = Number((await q.get('SELECT COUNT(*) AS n FROM vs_closure WHERE vs_id = ?', [id])).n);
@@ -224,14 +254,17 @@ class ValueSetStore {
   }
 
   /**
-   * How many value sets depend on each code system (name it, or import at any depth one that does)
-   * @returns {Promise<Map<string, number>>} by the code system's URL
+   * How many value sets depend on each code system held here (name it, or import at any depth
+   * one that does). SNOMED CT is held an edition at a time: a value set that names a version of
+   * SNOMED CT depends on that version's edition, and one that names no version on every edition
+   * @returns {Promise<Map<number, number>>} by the code system's line
    */
   async systemCounts() {
-    const rows = await this.db.read(q => q.all(`SELECT uri, COUNT(*) AS n FROM (
-        SELECT s.uri, s.vs_id FROM vs_system s
-        UNION SELECT s.uri, c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id) GROUP BY uri`));
-    return new Map(rows.map(r => [r.uri, Number(r.n)]));
+    const rows = await this.db.read(q => q.all(`SELECT l.line_id, COUNT(DISTINCT x.vs_id) AS n FROM cs_line l JOIN (
+        SELECT s.uri, s.edition, s.vs_id FROM vs_system s
+        UNION SELECT s.uri, s.edition, c.vs_id FROM vs_closure c JOIN vs_system s ON s.vs_id = c.uses_id) x
+        ON x.uri = l.uri AND (x.edition = '' OR x.edition = l.edition) GROUP BY l.line_id`));
+    return new Map(rows.map(r => [r.line_id, Number(r.n)]));
   }
 }
 
