@@ -19,6 +19,9 @@
 
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { closureOf } = require('./cs-content');
+const { editionName } = require('../sct/editions');
+
+const SNOMED_URI = 'http://snomed.info/sct';
 
 const DELETE_BATCH = 50000;
 const STATE = Object.freeze({ LOADING: 'loading', READY: 'ready' });
@@ -109,6 +112,26 @@ class CodeSystemStore {
   closureTooBig(limit) {
     return new Error(`The hierarchy is too big: its closure (every ancestor of every concept) has more than ${limit.toLocaleString()} rows ` +
       `(at most ${this.maxClosurePerConcept} a concept, modules.mappings.maxClosurePerConcept)`);
+  }
+
+  /**
+   * Name the SNOMED CT editions that have no name of their own: a line whose title is empty, or
+   * the one a file imported before the edition was known by name has ("SNOMED CT edition <module
+   * id>"), gets the edition's name (tx/sct/editions.js). A title anyone gave a line is kept
+   * @returns {Promise<number>} how many were named
+   */
+  async nameEditions() {
+    return this.db.write(async (q) => {
+      let named = 0;
+      for (const l of await q.all("SELECT line_id, edition, title FROM cs_line WHERE uri = ? AND edition <> ''", [SNOMED_URI])) {
+        const name = editionName(l.edition);
+        if (name && (!l.title || l.title === `SNOMED CT edition ${l.edition}`)) {
+          await q.run('UPDATE cs_line SET title = ? WHERE line_id = ?', [`SNOMED CT ${name}`, l.line_id]);
+          named++;
+        }
+      }
+      return named;
+    });
   }
 
   // ---- reading ----

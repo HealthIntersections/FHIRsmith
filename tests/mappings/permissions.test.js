@@ -50,9 +50,11 @@ describe('mappings: who may see what', () => {
     const row = (title) => shown.substring(shown.indexOf(`>${title}</a>`), shown.indexOf('</tr>', shown.indexOf(`>${title}</a>`)));
     await hm.home({}, {});
     // each count links to the concept maps list, filtered
-    expect(row('A')).toContain('<td data-sort="2" title="Concept maps with this code system as a source (from) or target (to)"><a href="/mappings/maps?cs=1">2</a> ' +
-      '<span class="mappings-hint"><a href="/mappings/maps?cs=1&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=1&amp;side=target">2 to</a></span></td>');
-    expect(row('B')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=2&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=2&amp;side=target">1 to</a></span>');
+    // (A: a map that is both from it and to it is in both counts, and once in the total)
+    expect(row('A')).toContain('<td data-sort="2"><a href="/mappings/maps?cs=1&amp;side=source" title="1 concept map from this code system">from: 1</a>, ' +
+      '<a href="/mappings/maps?cs=1&amp;side=target" title="2 concept maps to this code system">to: 2</a>, ' +
+      '<a href="/mappings/maps?cs=1" title="1 of them is both from and to this code system (counted in both): 2 concept maps in all">both: 1</a></td>');
+    expect(row('B').replace(/<[^>]*>/g, '')).toContain('from: 1, to: 1');
     expect(row('C')).toContain('<td data-sort="0"></td>');
     // a mapper sees them all
     const current = jest.spyOn(auth, 'currentUser').mockReturnValue(user(5, [{ module: 'mappings', role: 'mapper', scope: '' }]));
@@ -61,8 +63,8 @@ describe('mappings: who may see what', () => {
     } finally {
       current.mockRestore();
     }
-    expect(row('A')).toContain('>4</a> <span class="mappings-hint"><a href="/mappings/maps?cs=1&amp;side=source">2 from</a>, <a href="/mappings/maps?cs=1&amp;side=target">3 to</a></span>');
-    expect(row('C')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+    expect(row('A').replace(/<[^>]*>/g, '')).toContain('from: 2, to: 3, both: 1');
+    expect(row('C').replace(/<[^>]*>/g, '')).toContain('from: 1, to: 1');
     // so does the owner of the private map (13: C -> A), and someone else logged in doesn't
     const owner = jest.spyOn(auth, 'currentUser').mockReturnValue(user(7));
     try {
@@ -70,14 +72,15 @@ describe('mappings: who may see what', () => {
     } finally {
       owner.mockRestore();
     }
-    expect(row('C')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+    expect(row('C').replace(/<[^>]*>/g, '')).toContain('from: 1, to: 1');
     const other = jest.spyOn(auth, 'currentUser').mockReturnValue(user(8));
     try {
       await hm.home({}, {});
     } finally {
       other.mockRestore();
     }
-    expect(row('C')).toContain('>1</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+    expect(row('C').replace(/<[^>]*>/g, '')).toContain('to: 1');
+    expect(row('C')).toContain('<a href="/mappings/maps?cs=3&amp;side=target" title="1 concept map to this code system">to: 1</a>');
     // the owners were asked for only the private map, and not for someone not logged in
     expect(asked).toEqual([[13], [13], [13]]);
 

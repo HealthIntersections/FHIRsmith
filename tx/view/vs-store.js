@@ -22,6 +22,8 @@ const { snomedEdition, SNOMED } = require('./cm-store');
 const PAGE = 100;
 const MAX_PAGE = 500;
 const MAX_WORDS = 8;
+// the most beginnings of URLs a word of the filter stands for
+const MAX_PREFIXES = 8;
 // ids in one IN (...)
 const CHUNK = 500;
 // the most rows the closure of the imports may have: a chain of n value sets, each importing the
@@ -151,7 +153,10 @@ class ValueSetStore {
   /**
    * A page of the list, by title
    * @param {Object} [options]
-   * @param {string} [options.q] - words, each in the URL, the name or the title (any case)
+   * @param {string} [options.q] - words, each in the URL, the name, the title or the source (any
+   *   case); a word that starts with - is one that none of them has
+   * @param {function(string): string[]} [options.prefixes] - the beginnings of URLs a word stands
+   *   for (what the pages contract to [VSAC], [THO]...): a URL that starts with one has the word
    * @param {string} [options.system] - only those that depend on this code system: that name it,
    *   or import (at any depth) a value set that does
    * @param {string} [options.edition] - with system, SNOMED CT: only those that depend on this
@@ -170,9 +175,19 @@ class ValueSetStore {
     const args = [];
     const esc = this.db.dialect.likeEscape;
     for (const word of String(options.q || '').trim().split(' ').filter(w => w).slice(0, MAX_WORDS)) {
-      const like = '%' + likeEscape(word) + '%';
-      where.push(`(v.url LIKE ?${esc} OR v.name LIKE ?${esc} OR v.title LIKE ?${esc})`);
-      args.push(like, like, like);
+      const not = word.length > 1 && word.startsWith('-');
+      const text = not ? word.substring(1) : word;
+      const like = '%' + likeEscape(text) + '%';
+      // (a column with nothing in it doesn't have the word: not NULL, which NOT would leave as it is)
+      const any = [`v.url LIKE ?${esc}`, `COALESCE(v.name, '') LIKE ?${esc}`, `COALESCE(v.title, '') LIKE ?${esc}`, `COALESCE(v.source, '') LIKE ?${esc}`];
+      const params = [like, like, like, like];
+      for (const prefix of (typeof options.prefixes === 'function' ? options.prefixes(text) : []).slice(0, MAX_PREFIXES)) {
+        const starts = this.db.dialect.startsWith('v.url', prefix);
+        any.push(starts.sql);
+        params.push(...starts.params);
+      }
+      where.push(`${not ? 'NOT ' : ''}(${any.join(' OR ')})`);
+      args.push(...params);
     }
     if (options.system) {
       where.push(`v.vs_id IN ${USES_SYSTEM}`);

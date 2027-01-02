@@ -186,14 +186,24 @@ function mapCountCell(l) {
     return '<td data-sort="0"></td>';
   }
   const url = (side) => `${BASE}/maps?cs=${l.line_id}${side ? `&amp;side=${side}` : ''}`;
+  const from = Number(l.maps_from || 0);
+  const to = Number(l.maps_to || 0);
+  // (a map that goes both from it and to it is in both counts, and once in the total; none of the three is said when it is 0)
+  const both = from + to - n;
+  const maps = (k) => `concept map${k === 1 ? '' : 's'}`;
   const parts = [];
-  if (l.maps_from) {
-    parts.push(`<a href="${url('source')}">${Number(l.maps_from).toLocaleString()} from</a>`);
+  if (from) {
+    parts.push(`<a href="${url('source')}" title="${from.toLocaleString()} ${maps(from)} from this code system">from: ${from.toLocaleString()}</a>`);
   }
-  if (l.maps_to) {
-    parts.push(`<a href="${url('target')}">${Number(l.maps_to).toLocaleString()} to</a>`);
+  if (to) {
+    parts.push(`<a href="${url('target')}" title="${to.toLocaleString()} ${maps(to)} to this code system">to: ${to.toLocaleString()}</a>`);
   }
-  return `<td data-sort="${n}" title="Concept maps with this code system as a source (from) or target (to)"><a href="${url(null)}">${n.toLocaleString()}</a> <span class="mappings-hint">${parts.join(', ')}</span></td>`;
+  if (both > 0) {
+    parts.push(`<a href="${url(null)}" title="${both.toLocaleString()} of them ${both === 1 ? 'is' : 'are'} both from and to this code system (counted in both): ` +
+      `${n.toLocaleString()} ${maps(n)} in all">both: ${both.toLocaleString()}</a>`);
+  }
+  // (sorted by how many maps there are in all)
+  return `<td data-sort="${n}">${parts.join(', ')}</td>`;
 }
 
 /**
@@ -229,6 +239,20 @@ const URL_CONTRACTIONS = [
   ['http://hl7.org/fhir', 'FHIR'],
   ['http://loinc.org', 'LOINC']
 ];
+
+/**
+ * The beginnings of URLs a word stands for: those the lists show contracted to it ("vsac" or
+ * "[VSAC]", any case), so a filter on what a list shows finds what it shows
+ * @param {string} word
+ * @returns {string[]}
+ */
+function contractionPrefixes(word) {
+  let w = String(word || '').toLowerCase();
+  if (w.startsWith('[') && w.endsWith(']')) {
+    w = w.substring(1, w.length - 1);
+  }
+  return w ? URL_CONTRACTIONS.filter(([, label]) => label.toLowerCase() === w).map(([prefix]) => prefix) : [];
+}
 
 /** a SNOMED CT edition's version URI and ?fhir_cm= (a map an edition defines): its length, and the edition's short code */
 function sctEditionMapPrefix(url) {
@@ -426,7 +450,7 @@ function valueSetsPage(result, { q = '', system = '', edition = '', uses = null,
   }
   h += `<form class="mappings-table-filter" method="get" action="${BASE}/vs">` +
     ['system', 'edition', 'uses', 'usedby'].filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${escape(String(params[k]))}">`).join('') +
-    `<input type="search" name="q" class="form-control input-sm" placeholder="Filter: words of the name, title or URL" aria-label="Filter the list" value="${escape(q)}"> ` +
+    `<input type="search" name="q" class="form-control input-sm" placeholder="Filter: words of the name, title, URL or source; -word: without it" aria-label="Filter the list" value="${escape(q)}"> ` +
     '<button class="btn btn-default btn-sm" type="submit">Filter</button> ' +
     `<span class="mappings-hint">${Number(result.total).toLocaleString()} value set${result.total === 1 ? '' : 's'}</span></form>`;
   if (!result.rows.length) {
@@ -1320,7 +1344,7 @@ function settingsPage(line, versions, { csrf }) {
 
 const PAGES = {
   size, valueSetsPage, valueSetPage, vsUrl, searchPage, searchAllFragment, searchUrl, elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
-  uploadPage, tasksPage, taskPage, settingsPage, viewStatusPage, csUrl, lineLabel, lineContent, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION
+  uploadPage, tasksPage, taskPage, settingsPage, viewStatusPage, csUrl, lineLabel, lineContent, contractedUrl, contractionPrefixes, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION
 };
 
 /**

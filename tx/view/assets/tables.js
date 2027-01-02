@@ -2,7 +2,7 @@
 // sorts on a click on a column's heading (again: the other way): text ignoring case (and numbers
 // in it by their value), and cells with data-sort by that number. With data-filter="{key}" it has
 // a filter box above it, kept in localStorage under that key; a row matches on its text and its
-// data-filter-text.
+// data-filter-text: it has every word, and none of the words that start with -.
 // And, on every page, the buttons that copy a URL (button.mappings-copy).
 (function () {
   'use strict';
@@ -74,7 +74,7 @@
     var input = document.createElement('input');
     input.type = 'search';
     input.className = 'form-control input-sm';
-    input.placeholder = 'Filter';
+    input.placeholder = 'Filter (-word: without it)';
     input.setAttribute('aria-label', 'Filter the list');
     var count = document.createElement('span');
     count.className = 'mappings-hint';
@@ -90,7 +90,10 @@
       rows.forEach(function (r) {
         // (and the row's data-filter-text: a URL the row shows contracted)
         var text = (r.textContent + ' ' + (r.getAttribute('data-filter-text') || '')).toLowerCase();
-        var ok = words.every(function (w) { return text.indexOf(w) >= 0; });
+        // (-word: a row without it)
+        var ok = words.every(function (w) {
+          return w.length > 1 && w.charAt(0) === '-' ? text.indexOf(w.substring(1)) < 0 : text.indexOf(w) >= 0;
+        });
         r.style.display = ok ? '' : 'none';
         shown += ok ? 1 : 0;
       });

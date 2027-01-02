@@ -23,7 +23,9 @@ A code's parents and children are listed under its details here, before the maps
 (in the mappings module's pages they are a tab).
 
 `<endpoint>/browse/vs` (Value Sets, in the menu) lists the value sets, a page at a time, filtered
-by the server (there are too many for the page to do it): `q`, words of the name, title or URL;
+by the server (there are too many for the page to do it): `q`, words of the name, title, URL or
+source (`-word`: without it; a word the lists contract a URL to, such as `vsac` or `tho`, is in
+the URLs that start that way; the filters of the other lists take `-word` too);
 `system=<code system URL>`, the value sets that depend on a code system (they name it, or include
 a value set that does, at any depth; with `edition=<module id>`, on that edition of SNOMED CT);
 `uses=<value set>`, the value sets that depend on a value

@@ -188,6 +188,8 @@ async function prepare() {
   for (const v of unfinished.versions) {
     await dropVersion(v.version_id);
   }
+  // (a SNOMED CT edition whose file was imported before it was known by name)
+  await store.nameEditions();
 }
 
 // the tables made and the unfinished taken out: what every operation waits for (null: not open)

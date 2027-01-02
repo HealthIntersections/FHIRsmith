@@ -745,7 +745,7 @@ class TxContentBrowser extends TerminologyBrowser {
   }
 
   /**
-   * The value sets: ?q= words of the name, title or URL; ?system=<code system URL>: those that
+   * The value sets: ?q= words of the name, title, URL or source (-word: without it); ?system=<code system URL>: those that
    * depend on it (&edition=<module id>: on that edition of SNOMED CT); ?uses=<value set>: those that depend on it; ?usedby=<value set>: those it
    * depends on (each at any depth of inclusion); ?offset=
    */
@@ -765,7 +765,7 @@ class TxContentBrowser extends TerminologyBrowser {
     const q = text(req.query.q, 200);
     const system = text(req.query.system, 1024);
     const edition = system && number(req.query.edition) ? text(req.query.edition, 32) : '';
-    const result = await this.valueSets.list({ q, system, edition, uses: named.uses ? named.uses.vs_id : null, usedBy: named.usedby ? named.usedby.vs_id : null,
+    const result = await this.valueSets.list({ q, prefixes: this.pages.contractionPrefixes, system, edition, uses: named.uses ? named.uses.vs_id : null, usedBy: named.usedby ? named.usedby.vs_id : null,
       offset: number(req.query.offset) });
     this.render(res, 'Value Sets', this.pages.valueSetsPage(result, { q, system, edition, uses: named.uses, usedBy: named.usedby, lines: await this.linesByUri(), endpoint: this.endpoint }));
   }

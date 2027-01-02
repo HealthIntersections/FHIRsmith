@@ -510,6 +510,19 @@ describe('the view: value sets', () => {
     expect(urls(await store.list({ q: '100%' }))).toEqual(['top']);
     expect(urls(await store.list({ q: 'top_set' }))).toEqual(['top']);
     expect(urls(await store.list({ q: '%' }))).toEqual(['top']);
+    // -word: without it, in any of them (one with no title is without it too); and the source counts
+    expect(urls(await store.list({ q: '-set' }))).toEqual([]);
+    expect(urls(await store.list({ q: 'value -top -LEAF -loop -back' })).sort()).toEqual(['expanded', 'middle']);
+    expect(urls(await store.list({ q: 'example.pkg' })).length).toBe(6);
+    expect(urls(await store.list({ q: '-example.pkg' }))).toEqual([]);
+    expect(urls(await store.list({ q: '-' })).length).toBe(0);
+    // a word the lists contract a URL to is in the URLs that start that way
+    expect(pages.contractionPrefixes('[VSAC]')).toEqual(['http://cts.nlm.nih.gov/fhir/ValueSet']);
+    expect(pages.contractionPrefixes('tho').length).toBeGreaterThan(1);
+    expect(pages.contractionPrefixes('')).toEqual([]);
+    const ex = (w) => (w === 'zz' ? ['http://example.org/vs/l', 'http://example.org/vs/100%'] : []);
+    expect(urls(await store.list({ q: 'zz', prefixes: ex })).sort()).toEqual(['leaf', 'loop']);
+    expect(urls(await store.list({ q: '-zz', prefixes: ex })).sort()).toEqual(['back', 'expanded', 'middle', 'top']);
     expect((await store.list({ limit: 2, offset: 4 })).rows.length).toBe(2);
     const top = await store.detail(await id('top'));
     expect(top.systems).toEqual([{ uri: 'http://example.org/other', direct: false, versions: [] }, { uri: 'http://example.org/res', direct: false, versions: [] }]);
@@ -638,6 +651,16 @@ describe('the view: value sets', () => {
         }
       });
       const lines = Object.fromEntries((await db.read(q => q.all('SELECT line_id, uri, edition FROM cs_line'))).map(l => [l.edition || l.uri, l.line_id]));
+      // an edition whose file was imported before it had a name gets it; a title of its own is kept
+      const { CodeSystemStore: Store } = require('../../../tx/view/cs-store');
+      await db.write(async (q) => {
+        await q.run("INSERT INTO cs_line (uri, edition, title, created) VALUES (?, '11010000107', 'SNOMED CT edition 11010000107', '2027-01-02')", [SCT]);
+        await q.run("UPDATE cs_line SET title = 'Our own name' WHERE edition = ?", [AU]);
+      });
+      expect(await new Store(db).nameEditions()).toBe(3);
+      expect(Object.fromEntries((await db.read(q => q.all("SELECT edition, title FROM cs_line WHERE edition <> ''"))).map(l => [l.edition, l.title]))).toEqual({
+        [INT]: 'SNOMED CT International Edition', [AU]: 'Our own name', [US]: 'SNOMED CT US Edition', '11010000107': 'SNOMED CT LOINC Module' });
+      expect(await new Store(db).nameEditions()).toBe(0);
       const sets = [
         vs('any', include({ system: SCT })),
         vs('au', include({ system: SCT, version: `${SCT}/${AU}` })),
@@ -665,6 +688,11 @@ describe('the view: value sets', () => {
       expect((await store.list({ q: 'both' })).rows[0].systems).toEqual([SCT]);
       const id = (await store.byUrl(['http://example.org/vs/over-au'])).get('http://example.org/vs/over-au').vs_id;
       expect((await store.detail(id)).systems).toEqual([{ uri: SCT, direct: false, versions: [`${SCT}/${AU}`] }]);
+      // the maps of a code system: how many, and of them how many from it, to it, and both
+      const cell = pages.homePage([{ line_id: 3, uri: SCT, map_count: 30, maps_from: 16, maps_to: 22 }], { isManagerOf: () => false });
+      expect(cell.replace(/<[^>]*>/g, '')).toContain('from: 16, to: 22, both: 8');
+      expect(cell).toContain('title="8 of them are both from and to this code system (counted in both): 30 concept maps in all">both: 8</a>');
+      expect(pages.homePage([{ line_id: 3, uri: SCT, map_count: 1, maps_from: 1, maps_to: 0 }], { isManagerOf: () => false }).replace(/<[^>]*>/g, '')).toContain('from: 1');
       // the links from an edition's code system say which edition
       const held = new Map([[SCT, [{ line_id: lines[INT], uri: SCT, edition: INT, title: 'International' }, { line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }]]]);
       expect(pages.homePage([{ line_id: lines[AU], uri: SCT, edition: AU, title: 'Australian' }], { isManagerOf: () => false, valueSets: counts }))
