@@ -79,10 +79,11 @@ describe('VSAC value sets read on demand', () => {
     expect(await provider.fetchValueSet('http://cts.nlm.nih.gov/fhir/ValueSet/none')).toBeNull();
   });
 
-  test('what is served has no code system versions in the compose, an id in the provider id space, and the stored hash', async () => {
+  test('what is served has no code system releases in the compose, an id in the provider id space, and the stored hash', async () => {
     provider = await makeProvider([vs(URL1, '20250601')]);
     const v = await provider.fetchValueSet(URL1);
-    expect(v.jsonObj.compose.include[0].version).toBeUndefined();
+    // (of a SNOMED CT version the edition is kept, without its release date)
+    expect(v.jsonObj.compose.include[0].version).toBe('http://snomed.info/sct/731000124108');
     expect(v.jsonObj.compose.exclude[0].version).toBeUndefined();
     expect(v.jsonObj.compose.include[0].concept[0].code).toBe('73211009');
     expect(v.id).toBe('vsac-2.16.840.1.113883.3.1-20250601');
@@ -132,7 +133,7 @@ describe('VSAC value sets read on demand', () => {
       const json = await m.load();
       expect(json.id).toBe(m.id);
       expect(json.version).toBe(m.version);
-      expect(json.compose.include[0].version).toBeUndefined();
+      expect(json.compose.include[0].version).toBe('http://snomed.info/sct/731000124108');
     }
     const byVersion = await provider.searchValueSets([{ name: 'url', value: URL1 }, { name: 'version', value: '20240101' }]);
     expect(byVersion.map(v => v.id)).toEqual(['vsac-2.16.840.1.113883.3.1-20240101']);
@@ -162,7 +163,7 @@ describe('VSAC value sets read on demand', () => {
     }
     const viaScan = [];
     await provider.scanAllValueSets(async (v) => {
-      expect(v.jsonObj.compose.include[0].version).toBeUndefined();
+      expect(v.jsonObj.compose.include[0].version).toBe('http://snomed.info/sct/731000124108');
       viaScan.push(v.id);
     });
     expect(viaScan.sort()).toEqual([...new Set(viaFetch)].sort());

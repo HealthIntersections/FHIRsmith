@@ -782,6 +782,32 @@ release. Such a version:
 `?` applies to sources that load a code system version: not to `internal`, nor to the sources of
 resources (`npm`, `url`, `folder`, `file`), which the library refuses.
 
+### Default Versions For A Source's Value Sets (`defaultVersions`)
+
+Some sources' value sets name a code system without saying which version they are of, and mean
+one all the same: VSAC's mostly name SNOMED CT with no version, and are of the US Edition. Left
+alone, they are answered from the server's default version (the International Edition).
+`defaultVersions` says what such a source means, by the source's id prefix and the code system:
+
+```yaml
+sources:
+  - internal:vsac=vsac
+
+defaultVersions:
+  vsac:
+    http://snomed.info/sct: http://snomed.info/sct/731000124108
+```
+
+An include or exclude of that source's value sets that names the code system without a version
+is served with this one. A SNOMED CT edition without a release date means the release of that
+edition the library loads last (see the default marker); if the library has no release of it,
+the value sets that use it cannot be expanded, so give it only on a server that loads it.
+
+Only VSAC takes default versions: it is an error to give them for another kind of source, or
+for a prefix no source has. VSAC's value sets are otherwise served without the releases their
+includes name (VSAC pins releases, of RxNorm say, that the server may not have): the version is
+dropped, except that a SNOMED CT version keeps its edition, without its date.
+
 ### File Caching
 
 Files specified in sources (except `internal` and `ucum`) are:

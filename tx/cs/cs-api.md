@@ -58,6 +58,10 @@ carries the statements in `X-Copyright-Statement` headers, one per statement, pe
 (also `%` and `,`, so headers a proxy joins with `,` still split): `decodeURIComponent` gives the
 text back. A page has them at its foot as well. An expansion kept in the expansion cache keeps the
 statements made while it was expanded, and they are made again when it is given out from the cache.
+
+The factory returns the same statement from its own `clientStatement()`: the terminology browser
+(`tx/view`) shows concepts from its copy of the content, without building a provider, and puts the
+statement on every page that has concepts of the code system.
 The texts are in `tx/library/client-statements.js`.
 
 A browser script can read the header only if the server's CORS settings expose it

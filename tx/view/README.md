@@ -121,6 +121,15 @@ status page says of a failure has files' names without their folders; the log ha
 In a cluster the master builds the file and has the pages: the launcher sends `<endpoint>/browse`
 to it (`cluster.js`). An nginx that does the launcher's job needs the same rule.
 
+## Licence and copyright statements
+
+A code system whose provider has a statement for the client (SNOMED CT, CPT: `clientStatement()`,
+see `tx/cs/cs-api.md`) has it wherever the pages show its concepts: a code system's page (the
+matches and the code's details), the search of every code system (for the code systems the matches
+are from), a code's mappings (the code systems they go to and come from), and a concept map's
+elements (the group's two code systems). The lists of code systems, value sets and concept maps
+show no concepts, and have none.
+
 ## The code
 
 | | |

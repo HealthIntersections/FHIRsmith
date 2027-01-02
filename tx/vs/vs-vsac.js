@@ -120,6 +120,34 @@ class RecentValueSets {
   }
 }
 
+const SNOMED_URI = 'http://snomed.info/sct';
+
+/**
+ * The edition of a SNOMED CT version URI, as a version without its date:
+ * http://snomed.info/sct/{module}/version/{date} (or xsct) -> http://snomed.info/sct/{module}
+ * @param {string} system
+ * @param {string} version
+ * @returns {string|null} null: not SNOMED CT, or not a version URI that names an edition
+ */
+function snomedEditionUri(system, version) {
+  if (system !== SNOMED_URI) {
+    return null;
+  }
+  for (const base of ['http://snomed.info/sct/', 'http://snomed.info/xsct/']) {
+    if (version.startsWith(base)) {
+      const rest = version.substring(base.length);
+      const slash = rest.indexOf('/');
+      const module = slash < 0 ? rest : rest.substring(0, slash);
+      let digits = module.length > 0 && module.length <= 18;
+      for (const c of module) {
+        digits = digits && c >= '0' && c <= '9';
+      }
+      return digits ? base + module : null;
+    }
+  }
+  return null;
+}
+
 /**
  * VSAC (Value Set Authority Center) ValueSet provider
  * Fetches and caches ValueSets from the NLM VSAC FHIR server
@@ -686,7 +714,7 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
         // has actually changed by comparing hashes.
         //
         // Note: the value sets served are altered after they are read (_prepare
-        // strips inc.version from compose.include/exclude), so the hash is
+        // changes inc.version in compose.include/exclude), so the hash is
         // the one stored with the original unmutated JSON. For rows predating this feature
         // (content_hash NULL), we defer update detection until the next cycle:
         // the upsert below runs only when hashes differ, so on the *next*
@@ -886,20 +914,51 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
     return vs;
   }
 
-  /** VSAC's value sets are served without their include and exclude versions (_prepare) */
+  /** VSAC's value sets are served without the releases their includes and excludes name (_prepare) */
   ignoresIncludeVersions() {
     return true;
   }
 
+  /**
+   * What VSAC's value sets mean by a code system they name without a version (the library YAML's
+   * defaultVersions): on tx.fhir.org, SNOMED CT is the US Edition
+   * @param {Object<string, string>} defaults - by code system URL
+   */
+  setDefaultVersions(defaults) {
+    this.defaultVersions = new Map(Object.entries(defaults || {}));
+    // (what is kept parsed was prepared without them)
+    this._recentValueSets().clear();
+  }
+
+  /**
+   * The version an include or exclude is served with. The release VSAC names is not kept: the
+   * server may not have it, and answers from the one it has (RxNorm's, say, which VSAC pins by
+   * date). Of a SNOMED CT version the edition is kept, without its date: the edition says which
+   * codes there are, and the server answers from the release of it that the library gives for
+   * the edition alone (the one loaded last). One with no version
+   * left gets the source's default for its code system, if there is one
+   * @param {{system?: string, version?: string}} inc
+   * @returns {string|null}
+   * @private
+   */
+  _servedVersion(inc) {
+    const edition = typeof inc.version === 'string' ? snomedEditionUri(inc.system, inc.version) : null;
+    if (edition) {
+      return edition;
+    }
+    return (this.defaultVersions && typeof inc.system === 'string' && this.defaultVersions.get(inc.system)) || null;
+  }
+
   _prepare(vs) {
     if (vs.jsonObj.compose) {
-      for (const inc of vs.jsonObj.compose.include || []) {
-        if (inc.version) {
-          delete inc.version;
+      for (const inc of [...(vs.jsonObj.compose.include || []), ...(vs.jsonObj.compose.exclude || [])]) {
+        if (!inc || typeof inc !== 'object') {
+          continue;
         }
-      }
-      for (const inc of vs.jsonObj.compose.exclude || []) {
-        if (inc.version) {
+        const version = this._servedVersion(inc);
+        if (version) {
+          inc.version = version;
+        } else if (inc.version) {
           delete inc.version;
         }
       }

@@ -3,8 +3,9 @@ const escape = require('escape-html');
 // How long a problems report is kept (scanValueSets). The page reads every value set the
 // server has, so it isn't worked out again for each view; it is sooner, if a value set provider
 // says its content has changed (scanSignature). Providers whose value sets are served without
-// their include versions (ignoresIncludeVersions: VSAC) aren't read at all: nothing they ask for
-// is a problem. (VSAC was: 18,000 value sets, 200 MB of JSON parsed on the main thread, per
+// the releases their includes name (ignoresIncludeVersions: VSAC) aren't read at all: they ask
+// for no release (a SNOMED CT edition they name, or are given by the library's defaultVersions, is
+// not looked for here). (VSAC was: 18,000 value sets, 200 MB of JSON parsed on the main thread, per
 // process, every 15 minutes the page was asked for on tx.fhir.org, all for an empty section.)
 const PROBLEMS_CACHE_MS = 15 * 60 * 1000;
 

@@ -797,6 +797,8 @@ class SnomedV2Factory extends SqliteV2Factory {
   static grammarRules = SNOMED_RULES;
   static implicitValueSetGrammars = ['fhir_vs'];
 
+  clientStatement() { return statementForSystem(SCT); }
+
   edition() { return this.store.cs.edition; }
 
   /**
