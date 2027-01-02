@@ -107,14 +107,77 @@ describe('stall watchdog', () => {
       const verdicts = files.map(f => (fs.readFileSync(path.join(dir, f), 'utf8').match(/verdict: (.*)/) || [])[1]);
       // (the first turn: each operation's first step; the later ones: a step each)
       expect(verdicts.filter(v => v && v.startsWith('load: '))).not.toHaveLength(0);
-      expect(verdicts.every(v => v && v.startsWith('load: '))).toBe(true);
+      expect(verdicts).toEqual(verdicts.map(() => expect.stringMatching(/^load: /)));
       expect(infos.length).toBe(files.length);
-      expect(infos[0]).toMatch(/The event loop was busy for about \d+s .*load: \d+ operation steps ran one after another in this turn of the loop, the longest \d+ ms/);
+      expect(infos[0]).toMatch(/The event loop was busy for about \d+s .*load: \d+ operation steps ran one after another in this turn of the loop \(\d+(\.\d)?m?s\), the longest \d+ ms/);
       expect(warnings).toHaveLength(0);
     } finally {
       await wd.stop();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  }, 40000);
+
+  // a held loop with the verdict it gets: start the watchdog, run setup (in the loop), then hold it
+  async function verdictFor(label, hold) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    const warnings = [];
+    const infos = [];
+    const log = { warn: (m) => warnings.push(m), info: (m) => infos.push(m), error: (m) => warnings.push('ERROR ' + m) };
+    const wd = startStallWatchdog({ thresholdSeconds: 1, dir, label, log });
+    try {
+      await new Promise(r => setTimeout(r, 1200));
+      await hold(dir);
+      await new Promise(r => setTimeout(r, 2500));
+      const text = fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8');
+      return { verdict: (text.match(/verdict: (.*)/) || [])[1], warnings, infos };
+    } finally {
+      await wd.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test('a few short steps and then a hold outside any operation is not load: the steps don\'t account for it (tx2, 2027-01-01)', async () => {
+    const { OperationContext } = require('../../../tx/operation-context');
+    const { TestUtilities } = require('../../test-utilities');
+    const meter = require('../../../library/monitor/slice-meter');
+    const i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
+    const r = await verdictFor('tx5', async (dir) => {
+      const oc = new OperationContext('en', i18n, null, 30);
+      for (let k = 0; k < 2; k++) {
+        const until = Date.now() + 17;
+        while (Date.now() < until) { /* a step */ }
+        await oc.checkAndYield('test');
+      }
+      meter.stepEnded(); // its last step ends; what holds the loop next isn't an operation's
+      heldHere(dir);
+    });
+    expect(r.verdict).toMatch(/^not JavaScript that was seen: the operations' steps account for \d+ ms of the \d+\.\ds/);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.infos).toHaveLength(0);
+  }, 40000);
+
+  test('garbage collection that is most of the stall: the verdict says so', async () => {
+    const meter = require('../../../library/monitor/slice-meter');
+    const r = await verdictFor('tx4', async (dir) => {
+      // (a collection can't be made to order: its entry, as the observer would record it)
+      heldHere(dir); // (the stall has begun: its sample is written)
+      meter.gcSeen(1100);
+    });
+    expect(r.verdict).toMatch(/^garbage collection: 1\.1s of the \d+\.\ds \(\d+ collection\(s\), the longest 1\.1s\) - the heap, not a step/);
+    expect(r.warnings).toHaveLength(1);
+  }, 40000);
+
+  test('a step that held the loop says how much of it was garbage collection', async () => {
+    const { OperationContext } = require('../../../tx/operation-context');
+    const { TestUtilities } = require('../../test-utilities');
+    const meter = require('../../../library/monitor/slice-meter');
+    const i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
+    const r = await verdictFor('tx3', async (dir) => {
+      new OperationContext('en', i18n, null, 30);
+      heldHere(dir);
+      meter.gcSeen(300);
+    });
+    expect(r.verdict).toMatch(/^one operation's step held the loop: .* without a pause \(the stack shows where\); garbage collection \d+ ms \(\d+, the longest 300 ms\)/);
   }, 40000);
 
   test('a block only a little over the threshold is seen too', async () => {

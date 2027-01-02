@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- 
+- server: the stall watchdog counts garbage collection, and a stall is load only when the operations' steps account for it. A stall that is mostly garbage collection says so (how long, how many, the longest), and a step that held the loop says how much of it was collection: a 1.3 s step on tx.fhir.org that takes 23 ms without one. Steps that don't account for a stall (two steps of 17 ms in a stall of a second, 2027-01-01) no longer make it load: the verdict says what they account for, and that the rest was outside the JavaScript it could see. The counts are taken at the heartbeat, where the stall starts, not when it is noticed
 
 ### Fixed
 

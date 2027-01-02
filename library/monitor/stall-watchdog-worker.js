@@ -17,7 +17,8 @@ const { readProcState, describeProcState } = require('./proc-state');
 const MAX_PROC_LINES = 60;
 
 const beat = new BigInt64Array(workerData.buffer);
-// the operations' steps (slice-meter.js): [began, ended, longest ended]
+// the operations' steps and the garbage collections (slice-meter.js): [began, ended, longest ended,
+// time ended, gc time, longest gc, gcs]
 const meter = workerData.meter ? new Float64Array(workerData.meter) : null;
 const { thresholdMs, checkMs, dir, label, maxSamples, sampleTimeoutMs, stackExpression } = workerData;
 // how often the heartbeat is looked at (stall-watchdog.js: as often as it is written)
@@ -41,22 +42,45 @@ function stepAge(now, lastBeat) {
 }
 
 /**
- * Which kind of stall it was: one step that held the loop (the longest seen at a sample, or ended
- * in the stall, is most of the threshold), load (many steps, none of them long), or not known
+ * Which kind of stall it was (stallMs long): one step that held the loop (the longest seen at a
+ * sample, or ended in the stall, is most of the threshold), garbage collection (most of the stall),
+ * load (many steps, none of them long, that account for most of it), or not known - with how much
+ * of it garbage collection was
  */
-function verdictOf(s) {
+function verdictOf(s, stallMs) {
   if (!meter) return null;
   const ended = meter[1] - s.stepsBase;
+  const stepsMs = meter[3] - s.stepTimeBase;
   const longestEnded = meter[2];
   const longest = Math.max(longestEnded, ...s.samples.map((x) => x.stepMs || 0));
+  const gcMs = meter[4] - s.gcBase;
+  const gcs = meter[6] - s.gcsBase;
+  const gc = gcs > 0 ? `garbage collection ${secs(gcMs)} (${gcs}, the longest ${secs(meter[5])})` : 'no garbage collection';
+  if (gcMs >= stallMs * 0.5) {
+    return { kind: 'gc', text: `garbage collection: ${secs(gcMs)} of the ${secs(stallMs)} (${gcs} collection(s), the longest ${secs(meter[5])}) - the heap, not a step` };
+  }
   if (longest >= thresholdMs * 0.5) {
-    return { kind: 'step', text: `one operation's step held the loop: ${secs(longest)} without a pause (the stack shows where)` };
+    return { kind: 'step', text: `one operation's step held the loop: ${secs(longest)} without a pause (the stack shows where); ${gc}` };
   }
-  if (ended >= 2) {
-    return { kind: 'load', text: `load: ${ended} operation steps ran one after another in this turn of the loop, the longest ${Math.round(longest)} ms - no one step held it` };
+  if (ended >= 2 && stepsMs + gcMs >= stallMs * 0.5) {
+    return { kind: 'load', text: `load: ${ended} operation steps ran one after another in this turn of the loop (${secs(stepsMs)}), the longest ${Math.round(longest)} ms - no one step held it; ${gc}` };
   }
-  return { kind: 'unknown', text: 'no operation\'s step was seen running (code outside an operation, or a step after a wait the operations don\'t record)' };
+  return { kind: 'unknown', text: `not JavaScript that was seen: the operations' steps account for ${secs(stepsMs)} of the ${secs(stallMs)}, ${gc}; ` +
+    'the rest is code outside an operation, a step after a wait the operations don\'t record, or native code or the kernel (a sample on an empty stack; see over the stall)' };
 }
+
+/** the stall is over: its verdict (after the collections' entries have come: they come after them), and the report */
+function finishStall(s) {
+  const verdict = verdictOf(s, s.until - s.since);
+  if (meter) meter[11] = 0;
+  if (verdict) write(s, 'verdict: ' + verdict.text + '\n');
+  parentPort.postMessage({ since: s.since, until: s.until, samples: s.samples, file: s.file, proc: s.proc, verdict });
+}
+
+// garbage collections' entries come to the main thread's observer after the loop runs again: the
+// verdict waits this long for them
+const SETTLE_MS = 250;
+let ending = null;
 
 function sample(done) {
   const session = new inspector.Session();
@@ -86,11 +110,15 @@ function sample(done) {
   setTimeout(() => finish(null, 'no answer from the main thread'), sampleTimeoutMs);
 }
 
-function write(text) {
+function write(s, text) {
+  if (typeof s === 'string') {
+    text = s;
+    s = stall;
+  }
   try {
-    fs.appendFileSync(stall.file, text);
+    fs.appendFileSync(s.file, text);
   } catch (e) {
-    fs.writeSync(2, 'stall watchdog: unable to write ' + stall.file + ': ' + e.message + '\n');
+    fs.writeSync(2, 'stall watchdog: unable to write ' + s.file + ': ' + e.message + '\n');
   }
 }
 
@@ -99,6 +127,10 @@ setInterval(() => {
   const now = Date.now();
   const last = Number(Atomics.load(beat, 0));
   const blocked = now - last;
+  if (ending && (now - ending.until >= SETTLE_MS || blocked >= thresholdMs)) {
+    finishStall(ending);
+    ending = null;
+  }
   if (blocked < thresholdMs) {
     if (stall) {
       write('\n' + new Date(now).toISOString() + ' the event loop is running again, ' + Math.round(blocked / 1000) + 's after the heartbeat\n');
@@ -110,9 +142,9 @@ setInterval(() => {
         proc = describeProcState(stall.procBase, Object.assign({}, end, { state: seen.state, wchan: seen.wchan }));
         write('over the stall: ' + proc + '\n');
       }
-      const verdict = verdictOf(stall);
-      if (verdict) write('verdict: ' + verdict.text + '\n');
-      parentPort.postMessage({ since: stall.since, until: now, samples: stall.samples, file: stall.file, proc, verdict });
+      stall.until = now;
+      stall.proc = proc;
+      ending = stall;
       stall = null;
     }
     return;
@@ -121,9 +153,10 @@ setInterval(() => {
     const stamp = new Date(last).toISOString().replace(/[:.]/g, '-');
     const procBase = readProcState(process.pid);
     stall = { since: last, samples: [], file: path.join(dir, 'stall-' + label + '-' + stamp + '.txt'), next: now, procBase, procPrev: procBase, procLines: 0, procNext: now + PROC_EVERY_MS,
-      stepsBase: meter ? meter[1] : 0 };
-    // the longest step from here on (slice-meter.js)
-    if (meter) meter[2] = 0;
+      // the counts at the last heartbeat, where the stall began (slice-meter.js)
+      stepsBase: meter ? meter[7] : 0, stepTimeBase: meter ? meter[8] : 0, gcBase: meter ? meter[9] : 0, gcsBase: meter ? meter[10] : 0 };
+    // the longest step and collection since that heartbeat: kept until the verdict
+    if (meter) meter[11] = 1;
     write('The event loop of process ' + process.pid + ' (' + label + ') has not run since ' + new Date(last).toISOString() + '\n');
   } else if (stall.procPrev && stall.procLines < MAX_PROC_LINES && now >= stall.procNext) {
     stall.procNext = now + PROC_EVERY_MS;

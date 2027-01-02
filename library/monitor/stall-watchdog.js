@@ -43,6 +43,7 @@
 
 const path = require('path');
 const { Worker } = require('worker_threads');
+const { PerformanceObserver } = require('perf_hooks');
 const { readProcState, describeProcState } = require('./proc-state');
 const sliceMeter = require('./slice-meter');
 
@@ -90,7 +91,10 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
   const thresholdMs = Math.round(thresholdSeconds * 1000);
   const buffer = new SharedArrayBuffer(8);
   const beat = new BigInt64Array(buffer);
-  const tick = () => Atomics.store(beat, 0, BigInt(Date.now()));
+  const tick = () => {
+    sliceMeter.atBeat();
+    Atomics.store(beat, 0, BigInt(Date.now()));
+  };
   tick();
   // well inside the threshold: with a beat only every threshold, a timer a few ms late (any
   // busy machine) looks like a stall. The worker looks as often: a block is seen when the beat is
@@ -100,6 +104,17 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
   const everyMs = Math.max(50, Math.min(1000, Math.floor(thresholdMs / 10)));
   const timer = setInterval(tick, everyMs);
   timer.unref();
+  // garbage collections, for the verdict: a long one holds the loop, and looks like the step it
+  // came in (a 5 GB process on tx.fhir.org: 1.3 s in a step that takes 23 ms)
+  let gcObserver = null;
+  try {
+    gcObserver = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) sliceMeter.gcSeen(e.duration);
+    });
+    gcObserver.observe({ entryTypes: ['gc'] });
+  } catch (e) {
+    gcObserver = null;
+  }
 
   const worker = new Worker(path.join(__dirname, 'stall-watchdog-worker.js'), {
     workerData: { buffer, meter: sliceMeter.buffer, thresholdMs, checkMs: everyMs, dir, label: String(label).replace(/[^A-Za-z0-9_-]/g, '_'), maxSamples: MAX_SAMPLES, sampleTimeoutMs: SAMPLE_TIMEOUT_MS,
@@ -122,6 +137,7 @@ function startStallWatchdog({ thresholdSeconds, dir, label, log }) {
   return {
     stop() {
       clearInterval(timer);
+      if (gcObserver) gcObserver.disconnect();
       return worker.terminate();
     }
   };
