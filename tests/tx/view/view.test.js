@@ -288,6 +288,7 @@ describe('mappings: the view of the tx server\'s content', () => {
   test('the pages, under the endpoint: building until the first update, then the content, with nothing to upload or propose', async () => {
     const b = new TxContentBrowser(log);
     provider.codeSystemFactories.get('http://example.org/listed').clientStatement = () => 'Listed & licensed: use needs a licence.';
+    provider.codeSystemFactories.get('http://example.org/listed').id = () => 'listed/2';
     await b.start({ endpoint: '/tx/r5', file: path.join(dir, 'pages', 'view.db') }, () => provider);
     const real = b.view;
     b.view = { state: { ...real.state, ready: false, step: 'Indexing http://example.org/res|1.0.0', detail: 'Concepts: 3', done: 1, total: 4 } };
@@ -311,7 +312,7 @@ describe('mappings: the view of the tx server\'s content', () => {
       expect(home.body).toContain('http://example.org/res');
       // one column of versions, the latest first
       // (and no column for Manage, which nobody here can)
-      expect(home.body).toContain('<th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps from</th><th>Maps to</th><th>Maps both</th><th>Value sets</th></tr>');
+      expect(home.body).toContain('<th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps from</th><th>Maps to</th><th>Maps both</th><th>Value sets</th>');
       // what its resource says of its content; a terminology file or a provider that lists its codes has it all
       const contents = Object.fromEntries((await b.store.lines()).map(l => [l.uri, [l.content, pages.lineContent(l)]]));
       expect(contents['http://example.org/res']).toEqual(['complete', 'complete']);
@@ -390,6 +391,18 @@ describe('mappings: the view of the tx server\'s content', () => {
       expect((await get('/search/results?q=')).body).not.toContain('copyright-statement');
       const cm = (await b.maps.maps()).find(m => m.url === 'http://example.org/listed?fhir_cm=next');
       expect((await get(`/maps/${cm.map_id}`)).body).toContain(NOTICE);
+      // the endpoint's operations on a code system: a provider's under the id the endpoint gives it, a resource's under its own
+      const OPS = '<a href="/tx/r5/CodeSystem/x-listed%2F2?_format=html/ops"';
+      expect(home.body).toContain(`${OPS}>Operations</a></td>`);
+      expect(home.body).toContain('<th>Value sets</th><th data-nosort></th></tr>');
+      expect((await get(`/cs/${listed.line_id}`)).body).toContain(OPS);
+      expect(b.operationsUrl(listed, '1')).toBeNull();
+      const held = provider.codeSystems.get('http://example.org/res').jsonObj;
+      expect(b.operationsUrl({ uri: held.url, current_version: held.version })).toBe(held.id ? `/tx/r5/CodeSystem/${held.id}?_format=html/ops` : null);
+      held.id = 'pfx-res';
+      expect(b.operationsUrl({ uri: held.url, current_version: held.version })).toBe('/tx/r5/CodeSystem/pfx-res?_format=html/ops');
+      expect(b.operationsUrl({ uri: held.url, current_version: 'other' })).toBeNull();
+      delete held.id;
       // (what uploads and proposals use isn't there)
       expect((await get('/upload')).status).toBe(404);
       expect((await get('/proposals')).status).toBe(404);

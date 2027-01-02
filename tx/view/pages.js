@@ -122,7 +122,7 @@ function badges(f) {
 const VISIBILITY_LABELS = { public: 'Anyone', login: 'Logged in users', managers: 'Managers only' };
 
 /** The code systems */
-function homePage(lines, { canUpload, isManagerOf, valueSets = null }) {
+function homePage(lines, { canUpload, isManagerOf, valueSets = null, operations = null }) {
   // (the Manage column: only for someone who manages one of them)
   const manages = lines.some(l => isManagerOf(l.uri));
   let h = '<p>Code systems held across their versions: choose one to search and browse its codes.</p>';
@@ -132,12 +132,14 @@ function homePage(lines, { canUpload, isManagerOf, valueSets = null }) {
   if (!lines.length) {
     h += '<p><i>No code systems have been loaded yet.</i></p>';
   } else {
-    h += `<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps from</th><th>Maps to</th><th>Maps both</th>${valueSets ? '<th>Value sets</th>' : ''}${manages ? '<th data-nosort></th>' : ''}</tr>`;
+    h += `<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Versions</th><th>Content</th><th>Codes</th><th>Maps from</th><th>Maps to</th><th>Maps both</th>${valueSets ? '<th>Value sets</th>' : ''}${operations ? '<th data-nosort></th>' : ''}${manages ? '<th data-nosort></th>' : ''}</tr>`;
     for (const l of lines) {
       h += `<tr data-filter-text="${escape(l.uri)}"><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td>${contractedUrl(l.uri)}</td>` +
         `<td>${lineVersions(l).map(contractedVersion).join(', ')}</td><td>${escape(lineContent(l))}</td>` +
         (l.concept_count === null || l.concept_count === undefined ? '<td data-sort=""></td>' : `<td data-sort="${Number(l.concept_count)}">${Number(l.concept_count).toLocaleString()}</td>`) +
         mapCountCells(l) + (valueSets ? valueSetCountCell(l, valueSets.get(l.line_id) || null) : '') +
+        // (where the tx endpoint has the code system, with the operations on it)
+        (operations ? `<td>${operations.get(l.line_id) ? `<a href="${escape(operations.get(l.line_id))}">Operations</a>` : ''}</td>` : '') +
         (manages ? `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td>` : '') + '</tr>';
     }
     h += '</table>';
@@ -1013,7 +1015,7 @@ function cardActions(e, at) {
 }
 
 /** What goes beside the browser's title: the URL, Manage, and the version picker */
-function browserHeading(line, versions, { q, all, version, code, focus, axis, canManage, valueSets = null }) {
+function browserHeading(line, versions, { q, all, version, code, focus, axis, canManage, valueSets = null, operations = null }) {
   let h = `<span class="mappings-heading-item"><code>${escape(line.uri)}</code>${copyButton(line.uri)}`;
   if (canManage) {
     h += ` &nbsp; <a href="${BASE}/cs/${line.line_id}/settings">Manage</a>`;
@@ -1021,6 +1023,9 @@ function browserHeading(line, versions, { q, all, version, code, focus, axis, ca
   if (valueSets && valueSets.total) {
     h += ` &nbsp; <a href="${escape(vsUrl({ system: line.uri, edition: line.edition }))}" title="Value sets that name this code system, or include a value set that does">` +
       `${Number(valueSets.total).toLocaleString()} value set${valueSets.total === 1 ? '' : 's'}</a>${editionNamed(line, valueSets)}`;
+  }
+  if (operations) {
+    h += ` &nbsp; <a href="${escape(operations)}" title="The terminology server's operations on this code system">Operations</a>`;
   }
   h += '</span>';
   h += `<form class="form-inline mappings-version" method="get" action="${BASE}/cs/${line.line_id}">` +

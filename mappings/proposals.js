@@ -437,7 +437,8 @@ class Proposals {
     this.m.render(res, `Proposal ${p.proposal_id}`, pp.proposalPage(p, events, cards, {
       user, editor, proposer, csrf: res.locals._csrf, categories: editor ? await this.store.categories() : [],
       revisable: proposer && REVISABLE_STATUSES.includes(p.status) && !p.hidden, open: !CLOSED_STATUSES.includes(p.status)
-    }), { contextLink: this.m.navFor(user) });
+    // (the cards are concepts of the group's two code systems: what those ask to be said)
+    }) + this.m.statements([p.source_uri, p.target_uri]), { contextLink: this.m.navFor(user) });
   }
 
   filters(req) {
@@ -466,7 +467,8 @@ class Proposals {
     const lines = (await this.m.store.lines()).filter(l => this.m.canView(user, l));
     this.m.render(res, 'Proposals', pp.listPage(result, f, {
       lines, categories: await this.store.categories({ all: true }), proposers: await this.proposers(visible, editing)
-    }), { contextLink: this.m.navFor(user) });
+    // (each row has its codes and a display: the statements of the code systems they are from)
+    }) + this.m.statements(result.rows.flatMap(r => [r.source_uri, r.target_uri])), { contextLink: this.m.navFor(user) });
   }
 
   async categoriesPage(req, res) {

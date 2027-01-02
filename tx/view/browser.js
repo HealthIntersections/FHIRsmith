@@ -251,6 +251,18 @@ class TerminologyBrowser {
     return this.pages.detailFragment(detail, options) + this.statements(uris);
   }
 
+  /**
+   * Where the operations on a version of a code system are (the tx endpoint's page for it): null
+   * when there is nowhere
+   * @param {Object} line
+   * @param {string} [version] - the version's own string: the line's current version when not given
+   * @returns {string|null}
+   */
+  // eslint-disable-next-line no-unused-vars
+  operationsUrl(line, version) {
+    return null;
+  }
+
   /** A code's details, and the map elements that use it (as their source, or a target) */
   async codeDetail(line, s, user) {
     const detail = await this.store.codeDetail(line.line_id, s.code, s.version || null);
@@ -287,8 +299,10 @@ class TerminologyBrowser {
       l.maps_to = to.has(l.line_id) ? to.get(l.line_id).size : 0;
       l.map_count = new Set([...(from.get(l.line_id) || []), ...(to.get(l.line_id) || [])]).size;
     }
+    // (a column for the operations, when any of them has somewhere for them)
+    const operations = new Map(lines.map(l => [l.line_id, this.operationsUrl(l)]).filter(([, url]) => url));
     this.render(res, 'Code Systems', this.pages.homePage(lines, { canUpload: this.isManager(user), isManagerOf: (uri) => this.isManager(user, uri),
-      valueSets: await this.valueSetCounts() }),
+      valueSets: await this.valueSetCounts(), operations: operations.size ? operations : null }),
       { contextLink: this.navFor(user) });
   }
 
@@ -330,6 +344,7 @@ class TerminologyBrowser {
     const searched = await this.runSearch(line, s);
     const detail = s.code ? await this.codeDetail(line, s, user) : undefined;
     const valueSets = await this.valueSetCounts();
+    const shown = versions.find(v => String(v.version_id) === String(s.version || line.current_version_id));
     this.render(res, line.title || line.uri, this.pages.browserPage(line, {
       ...s,
       searchAll: !!this.detailLayout().searchAll,
@@ -338,7 +353,7 @@ class TerminologyBrowser {
       detailHtml: detail === undefined ? '<p class="mappings-hint">Choose a code on the left.</p>' + this.statements([line.uri])
         : this.detailHtml(line, detail, { ...s, ...this.detailLayout(), canPropose: this.canPropose(user) })
     }), { contextLink: this.navFor(user), heading: this.pages.browserHeading(line, versions, { ...s, canManage: this.isManager(user, line.uri),
-      valueSets: valueSets ? valueSets.get(line.line_id) || null : null }) });
+      valueSets: valueSets ? valueSets.get(line.line_id) || null : null, operations: shown ? this.operationsUrl(line, shown.version) : null }) });
   }
 
   /**
@@ -600,6 +615,37 @@ class TxContentBrowser extends TerminologyBrowser {
 
   get pages() {
     return this.pagesThere;
+  }
+
+  /**
+   * The endpoint's page for the code system, at its operations: as the endpoint has it now (its
+   * provider's, under the id the endpoint gives one, else the resource's)
+   */
+  operationsUrl(line, version = line.current_version) {
+    const p = typeof this.provider === 'function' ? this.provider() : null;
+    if (!p || !p.codeSystemFactories || !p.codeSystems) {
+      return null;
+    }
+    const v = version ? String(version) : '';
+    const key = v ? `${line.uri}|${v}` : line.uri;
+    let id = null;
+    try {
+      let f = p.codeSystemFactories.get(key);
+      if (!f) {
+        // (a provider with one version is there under its URL alone)
+        f = p.codeSystemFactories.get(line.uri);
+        f = f && String(f.version() || '') === v ? f : null;
+      }
+      if (f && typeof f.id === 'function') {
+        id = `x-${f.id()}`;
+      } else if (!f) {
+        const cs = p.codeSystems.get(key);
+        id = cs && cs.jsonObj && cs.jsonObj.url === line.uri && String(cs.jsonObj.version || '') === v ? cs.jsonObj.id : null;
+      }
+    } catch (e) {
+      return null; // (a provider that can't say: no link)
+    }
+    return id ? `${this.endpoint}/CodeSystem/${encodeURIComponent(id)}?_format=html/ops` : null;
   }
 
   get template() {

@@ -130,6 +130,16 @@ are from), a code's mappings (the code systems they go to and come from), and a 
 elements (the group's two code systems). The lists of code systems, value sets and concept maps
 show no concepts, and have none.
 
+The mappings module's proposal page and list of proposals have them as well, for the code systems
+of each proposal's group.
+
+## The endpoint's operations
+
+The list of code systems and a code system's page link to the endpoint's own page for the code
+system, at its Operations tab (`<endpoint>/CodeSystem/<id>?_format=html/ops`): a provider's under
+the id the endpoint gives it (`x-<id>`), a resource's under its own. The id is taken from the
+endpoint's provider when the page is made, not kept in the view.
+
 ## The code
 
 | | |

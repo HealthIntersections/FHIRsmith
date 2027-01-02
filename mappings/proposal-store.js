@@ -299,7 +299,7 @@ class ProposalStore {
     return this.db.read(async (q) => {
       const total = Number((await q.get(`SELECT COUNT(*) AS n ${from}`, args)).n);
       const rows = await q.all(`SELECT p.proposal_id, p.map_id, p.group_id, p.code, p.action, p.kind, p.status, p.hidden, p.created, p.updated, p.proposed, p.base,
-          u.login AS user_login, p.user_id, c.name AS category_name, m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, g.seq AS group_seq,
+          u.login AS user_login, p.user_id, c.name AS category_name, m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, g.seq AS group_seq, g.source_uri, g.target_uri,
           (SELECT COUNT(*) FROM cm_proposal_event e WHERE e.proposal_id = p.proposal_id AND e.kind = 'comment' AND e.hidden = 0) AS comments
         ${from} ORDER BY p.updated DESC, p.proposal_id DESC LIMIT ? OFFSET ?`, [...args, limit, offset]);
       for (const r of rows) {
